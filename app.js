@@ -77,8 +77,10 @@ const state = {
   type: 'all',
   hideRecurso: false,
   expandedId: null,
+  showCompleted: false,
   calYear: 2027,
   calMonth: 0,
+  selectedCalDate: '2027-01-07',
   cmdIndex: 0,
   saved: loadSaved()
 };
@@ -157,6 +159,10 @@ function hydrateData(data) {
   }
   document.getElementById('workspaceProgram').textContent = STUDENT.program;
   document.getElementById('workspaceSub').textContent = STUDENT.ectsText;
+  const syncEl = document.getElementById('footerSyncText');
+  if (syncEl && STUDENT.lastSync) {
+    syncEl.textContent = `Sincronizado em ${STUDENT.lastSync} · AES-256 · Disponível offline (PWA).`;
+  }
 }
 
 function enterDashboard(data) {
@@ -204,6 +210,7 @@ function formatShortDay(isoDate) {
 }
 
 function getMergedAssessments() {
+  const todayIso = new Date().toISOString().slice(0, 10);
   return BASE_ASSESSMENTS.map((item) => {
     const custom = state.saved.custom?.[item.id] || {};
     const date = custom.date !== undefined ? custom.date : item.date;
@@ -211,12 +218,21 @@ function getMergedAssessments() {
     const location = custom.location ? custom.location : item.location;
     const personalNote = custom.note || '';
     const hasCustomDate = Boolean(custom.date);
+    const done = state.saved.done?.[item.id] !== undefined
+      ? Boolean(state.saved.done[item.id])
+      : Boolean(item.defaultDone);
+    const isToday = Boolean(date && date === todayIso);
+
     return {
       ...item,
-      date, time, location, personalNote,
+      date,
+      time,
+      location,
+      personalNote,
+      isToday,
       shortDay: hasCustomDate ? formatShortDay(date) : item.shortDay,
       shortSub: hasCustomDate ? (time || item.shortSub) : item.shortSub,
-      done: Boolean(state.saved.done?.[item.id])
+      done
     };
   });
 }
@@ -454,29 +470,41 @@ function renderActionStrip(allItems) {
     return;
   }
 
-  const todayPending = allItems.filter((i) => i.period === 'today' && !i.done);
-  const atp2 = allItems.find((i) => i.id === 'fp-atp2' && !i.done);
+  const todayPending = allItems.filter((i) => i.isToday && !i.done);
+  const pares = allItems.find((i) => i.id === 'fp-pares' && !i.done);
+  const atp2 = allItems.find((i) => i.id === 'fp-atp2' && !i.done && !i.slotConfirmed && !state.saved.custom?.['fp-atp2']?.date);
 
   if (todayPending.length > 0) {
     blocks.push(`
       <div class="strip-item strip-danger">
         <div class="strip-left">
           <span class="strip-dot"></span>
-          <span><strong>Entregas de 07 Dez (FP):</strong> ${todayPending.length} por marcar como concluída(s).</span>
-        </div>
-        <div class="strip-actions">
-          <a class="mini-link" href="https://elearning.ua.pt/mod/questionnaire/view.php?id=475361" target="_blank" rel="noopener">Logbook ↗</a>
-          <a class="mini-link" href="https://elearning.ua.pt/mod/assign/view.php?id=480797" target="_blank" rel="noopener">Submeter ↗</a>
+          <span><strong>Para hoje:</strong> ${todayPending.map((t) => `${COURSES[t.course].short} · ${t.title}`).join(' · ')}</span>
         </div>
       </div>
     `);
   }
-  if (atp2 && !state.saved.custom?.['fp-atp2']?.date) {
+
+  if (pares) {
     blocks.push(`
       <div class="strip-item strip-amber">
         <div class="strip-left">
           <span class="strip-dot"></span>
-          <span><strong>Ação pendente:</strong> Escolher turno/sala da Prova ATP2 (FP · 16 ou 17 Dez).</span>
+          <span><strong>Novo em FP (09 Dez à tarde):</strong> abre o questionário de Avaliação por Pares (classificar 3 projetos de colegas).</span>
+        </div>
+        <div class="strip-actions">
+          <a class="mini-link" href="${pares.links[0].url}" target="_blank" rel="noopener">Ver aviso ↗</a>
+        </div>
+      </div>
+    `);
+  }
+
+  if (atp2) {
+    blocks.push(`
+      <div class="strip-item strip-amber">
+        <div class="strip-left">
+          <span class="strip-dot"></span>
+          <span><strong>Ação pendente:</strong> Escolher turno/sala da Prova ATP2 (FP).</span>
         </div>
         <div class="strip-actions">
           <a class="mini-link" href="https://elearning.ua.pt/mod/choice/view.php?id=482225" target="_blank" rel="noopener">Escolher no Moodle ↗</a>
@@ -484,6 +512,7 @@ function renderActionStrip(allItems) {
       </div>
     `);
   }
+
   strip.innerHTML = blocks.join('');
 }
 
@@ -627,7 +656,7 @@ function buildRow(item, hideCourseTag = false) {
   const isOpen = state.expandedId === item.id;
   const dt = getDateObj(item);
   const cd = dt && !item.done ? formatCountdown(dt) : null;
-  const dayClass = item.period === 'today' && !item.done ? 'is-today' : '';
+  const dayClass = item.isToday && !item.done ? 'is-today' : '';
 
   const slotsHtml = item.slots
     ? `<div class="slots-list">${item.slots.map((s) => `<div class="slot-pill mono">${s}</div>`).join('')}</div>`
@@ -652,7 +681,8 @@ function buildRow(item, hideCourseTag = false) {
             ${hideCourseTag ? '' : `<span class="uc-tag"><span class="course-dot" style="background:${c.color}"></span>${c.short}</span>`}
             <span class="row-title">${item.title}</span>
             ${item.aiPolicy ? `<span class="ai-tag mono">${item.aiPolicy}</span>` : ''}
-            ${item.studyGap ? `<span class="gap-tag">${item.studyGap}</span>` : ''}
+            ${item.prepTag && !item.done ? `<span class="prep-tag">${item.prepTag}</span>` : ''}
+            ${item.studyGap && !item.done ? `<span class="gap-tag">${item.studyGap}</span>` : ''}
           </div>
           <div class="row-sub">
             <span>${item.typeLabel}</span><span class="dot-sep">·</span><span>${item.weight}</span><span class="dot-sep">·</span><span>${item.location}</span>
@@ -683,15 +713,19 @@ function buildRow(item, hideCourseTag = false) {
 }
 
 function renderTimeline(items) {
+  const active = items.filter((i) => !i.done);
+  const completed = items.filter((i) => i.done);
+
   const groups = [
-    { key: 'today', label: 'Entregas de 07 Dez 2026' },
-    { key: 'december', label: 'Dezembro 2026 · Aulas Finais & Defesas' },
-    { key: 'normal', label: 'Época Normal · Janeiro 2027 (Datas e Salas PACO)' },
-    { key: 'recurso', label: 'Época de Recurso · Jan / Fev 2027 (Datas e Salas PACO)' }
+    { key: 'today', label: 'Hoje', filter: (i) => i.isToday },
+    { key: 'december', label: 'Dezembro 2026 · Provas, Pares & Defesas', filter: (i) => !i.isToday && i.period === 'december' },
+    { key: 'normal', label: 'Época Normal · Janeiro 2027 (Datas e Salas PACO)', filter: (i) => !i.isToday && i.period === 'normal' },
+    { key: 'recurso', label: 'Época de Recurso · Jan / Fev 2027 (Datas e Salas PACO)', filter: (i) => !i.isToday && i.period === 'recurso' }
   ];
-  const html = groups
+
+  const activeHtml = groups
     .map((g) => {
-      const list = items.filter((i) => i.period === g.key);
+      const list = active.filter(g.filter);
       if (!list.length) return '';
       return `
         <section class="period-group">
@@ -705,7 +739,20 @@ function renderTimeline(items) {
     })
     .filter(Boolean)
     .join('');
-  return html || '<div class="empty-box">Nenhuma avaliação corresponde aos filtros atuais.</div>';
+
+  const completedHtml = completed.length
+    ? `
+      <section class="period-group">
+        <button class="completed-toggle" id="toggleCompletedBtn" type="button">
+          <span>Concluídas (${completed.length})</span>
+          <span class="mono" style="font-size:0.73rem">${state.showCompleted ? 'Ocultar ↑' : 'Mostrar ↓'}</span>
+        </button>
+        ${state.showCompleted ? `<div class="rows-panel completed-wrap">${completed.map((i) => buildRow(i, false)).join('')}</div>` : ''}
+      </section>
+    `
+    : '';
+
+  return (activeHtml + completedHtml) || '<div class="empty-box">Nenhuma avaliação corresponde aos filtros atuais.</div>';
 }
 
 function renderCourses(items) {
@@ -749,20 +796,35 @@ function renderCalendar(items) {
   const label = first.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
   const dated = items.filter((i) => i.date);
   const todayIso = new Date().toISOString().slice(0, 10);
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+
+  if (!state.selectedCalDate || !state.selectedCalDate.startsWith(monthPrefix)) {
+    const firstEventInMonth = dated.find((i) => i.date.startsWith(monthPrefix));
+    state.selectedCalDate = firstEventInMonth
+      ? firstEventInMonth.date
+      : todayIso.startsWith(monthPrefix)
+        ? todayIso
+        : `${monthPrefix}01`;
+  }
 
   const cells = [];
   for (let i = 0; i < startOffset; i++) cells.push('<div class="cal-day outside"></div>');
   for (let d = 1; d <= totalDays; d++) {
-    const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const iso = `${monthPrefix}${String(d).padStart(2, '0')}`;
     const isToday = iso === todayIso;
+    const isSelected = iso === state.selectedCalDate;
     const evs = dated.filter((i) => i.date === iso);
     cells.push(`
-      <div class="cal-day ${isToday ? 'is-today' : ''}">
+      <div class="cal-day ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-day="${iso}">
         <span class="cal-num mono">${d}</span>
-        ${evs.map((ev) => `<div class="cal-ev" style="--ev-color:${COURSES[ev.course].color}" data-action="edit" data-id="${ev.id}" title="${ev.time ? ev.time + ' · ' : ''}${ev.title} (${ev.location})">${ev.time ? ev.time + ' ' : ''}${COURSES[ev.course].short}</div>`).join('')}
+        ${evs.map((ev) => `<div class="cal-ev" style="--ev-color:${COURSES[ev.course].color}" title="${ev.time ? ev.time + ' · ' : ''}${ev.title}">${ev.time ? ev.time + ' ' : ''}${COURSES[ev.course].short}</div>`).join('')}
+        ${evs.length ? `<div class="cal-dots-mobile">${evs.map((ev) => `<span class="cal-dot-m" style="background:${COURSES[ev.course].color}"></span>`).join('')}</div>` : ''}
       </div>
     `);
   }
+
+  const selectedEvents = dated.filter((i) => i.date === state.selectedCalDate);
+  const selectedLabel = formatShortDay(state.selectedCalDate);
 
   return `
     <div class="cal-shell">
@@ -778,6 +840,18 @@ function renderCalendar(items) {
       </div>
       <div class="cal-grid-head"><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div><div>Dom</div></div>
       <div class="cal-grid">${cells.join('')}</div>
+    </div>
+
+    <div class="cal-agenda">
+      <div class="cal-agenda-head">
+        <span>Eventos em ${selectedLabel}</span>
+        <span class="mono">${selectedEvents.length} evento(s)</span>
+      </div>
+      ${
+        selectedEvents.length
+          ? selectedEvents.map((ev) => buildRow(ev, false)).join('')
+          : '<div style="padding:18px;font-size:0.8rem;color:var(--text-muted);text-align:center">Sem avaliações agendadas neste dia. Toca num dia com marcação para ver detalhes e salas.</div>'
+      }
     </div>
   `;
 }
@@ -902,7 +976,20 @@ function renderGrades() {
     `;
   }).join('');
 
-  return `${summaryHtml}<div class="grades-stack">${panelsHtml}</div>`;
+  const simBarHtml = `
+    <div class="sim-bar">
+      <span>Preencher restantes provas por realizar com:</span>
+      <div class="sim-presets">
+        <button type="button" class="btn btn-subtle mono" data-sim-preset="10">10.0</button>
+        <button type="button" class="btn btn-subtle mono" data-sim-preset="12">12.0</button>
+        <button type="button" class="btn btn-subtle mono" data-sim-preset="14">14.0</button>
+        <button type="button" class="btn btn-subtle mono" data-sim-preset="16">16.0</button>
+        ${simulatedCount > 0 ? '<button type="button" class="btn btn-subtle" data-sim-preset="clear">Limpar simulações</button>' : ''}
+      </div>
+    </div>
+  `;
+
+  return `${summaryHtml}${simBarHtml}<div class="grades-stack">${panelsHtml}</div>`;
 }
 
 function renderAbsences() {
@@ -1176,8 +1263,42 @@ function bindDynamicEvents() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const id = btn.dataset.id;
+      const current = getMergedAssessments().find((i) => i.id === id);
       state.saved.done = state.saved.done || {};
-      state.saved.done[id] = !state.saved.done[id];
+      state.saved.done[id] = current ? !current.done : true;
+      persistSaved();
+      renderAll();
+    });
+  });
+
+  const toggleCompletedBtn = document.getElementById('toggleCompletedBtn');
+  if (toggleCompletedBtn) {
+    toggleCompletedBtn.addEventListener('click', () => {
+      state.showCompleted = !state.showCompleted;
+      renderAll();
+    });
+  }
+
+  document.querySelectorAll('[data-cal-day]').forEach((cell) => {
+    cell.addEventListener('click', () => {
+      state.selectedCalDate = cell.dataset.calDay;
+      renderAll();
+    });
+  });
+
+  document.querySelectorAll('[data-sim-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.simPreset;
+      state.saved.grades = state.saved.grades || {};
+      const keys = state.course === 'ALL' ? Object.keys(GRADE_CONFIG) : [state.course];
+      if (mode === 'clear') {
+        keys.forEach((k) => GRADE_CONFIG[k].items.forEach((it) => { delete state.saved.grades[it.id]; }));
+      } else {
+        const val = Number(mode);
+        keys.forEach((k) => GRADE_CONFIG[k].items.forEach((it) => {
+          if (it.value === null) state.saved.grades[it.id] = val;
+        }));
+      }
       persistSaved();
       renderAll();
     });
@@ -1318,7 +1439,14 @@ async function init() {
   applyTheme(state.saved.theme || 'dark');
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!refreshing) {
+        refreshing = true;
+        location.reload();
+      }
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
   }
 
   document.getElementById('unlockForm').addEventListener('submit', async (e) => {
