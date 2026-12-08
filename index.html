@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="pt-PT" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#09090b" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="UA Hub" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <title>UA · Painel Académico</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- Encrypted Lock Screen -->
+  <section id="lockScreen" class="lock-screen">
+    <form id="unlockForm" class="lock-card" autocomplete="on">
+      <div class="lock-head">
+        <div class="workspace-mark lock-mark"><span>UA</span></div>
+        <div>
+          <h1 class="lock-title">Painel Académico</h1>
+          <p class="lock-sub">Dados encriptados com AES-256 · Introduz o teu código</p>
+        </div>
+      </div>
+
+      <div class="lock-field">
+        <input
+          type="password"
+          id="pinInput"
+          placeholder="Código de acesso..."
+          autocomplete="current-password"
+          required
+          autofocus
+        />
+        <button type="submit" id="unlockBtn" class="btn btn-solid lock-btn">Desbloquear</button>
+      </div>
+
+      <div class="lock-options">
+        <label class="remember-check">
+          <input type="checkbox" id="rememberDevice" checked />
+          <span>Manter desbloqueado neste dispositivo</span>
+        </label>
+      </div>
+
+      <p id="lockError" class="lock-error" hidden></p>
+    </form>
+  </section>
+
+  <!-- Main Authenticated App -->
+  <div id="appLayout" class="layout" hidden>
+    <!-- Mobile Header -->
+    <header class="mobile-header">
+      <button id="menuToggle" class="icon-btn" aria-label="Abrir menu">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <span class="mobile-title">UA · Painel</span>
+      <div class="mobile-actions">
+        <button id="cmdOpenMobile" class="icon-btn" aria-label="Pesquisar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button id="themeToggleMobile" class="icon-btn" aria-label="Alternar tema"></button>
+      </div>
+    </header>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-top">
+        <div class="workspace-header">
+          <div class="workspace-mark">
+            <span>UA</span>
+          </div>
+          <div class="workspace-meta">
+            <div class="workspace-name" id="workspaceProgram">Painel Académico</div>
+            <div class="workspace-sub mono" id="workspaceSub">2026/27</div>
+          </div>
+          <span class="status-live" title="Encriptado &amp; disponível offline"></span>
+        </div>
+
+        <!-- Quick Command Trigger -->
+        <button id="cmdTrigger" class="cmd-trigger">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>Pesquisa rápida...</span>
+          <kbd class="kbd">⌘K</kbd>
+        </button>
+
+        <!-- Primary Navigation -->
+        <div class="sidebar-label">Workspace</div>
+        <nav class="nav-group" aria-label="Vistas">
+          <button class="nav-item active" data-view="overview">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            <span>Visão Geral</span>
+          </button>
+          <button class="nav-item" data-view="timeline">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+            <span>Cronologia</span>
+            <span class="nav-count mono" id="navCountAll">0</span>
+          </button>
+          <button class="nav-item" data-view="calendar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>Calendário</span>
+          </button>
+          <button class="nav-item" data-view="grades">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+            <span>Notas</span>
+            <span class="nav-pill mono" id="navAvgGrade">—</span>
+          </button>
+          <button class="nav-item" data-view="absences">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
+            <span>Faltas</span>
+            <span class="nav-count mono" id="navAbsencesBadge">0</span>
+          </button>
+          <button class="nav-item" data-view="schedule">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>Horário &amp; Apoio</span>
+          </button>
+          <button class="nav-item" data-view="courses">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>Disciplinas</span>
+            <span class="nav-count mono">5</span>
+          </button>
+        </nav>
+
+        <!-- Courses Filter -->
+        <div class="sidebar-section">
+          <div class="sidebar-label">Filtrar Disciplina</div>
+          <div id="courseList" class="course-nav"></div>
+        </div>
+      </div>
+
+      <!-- Bottom Status & Next Deadline -->
+      <div class="sidebar-bottom">
+        <div class="next-card" id="nextDeadlineCard">
+          <div class="next-card-top">
+            <span class="next-card-label">Próximo prazo</span>
+            <span class="pulse-dot"></span>
+          </div>
+          <div class="next-card-title" id="nextTitle">—</div>
+          <div class="next-card-time mono" id="nextTime">—</div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="portal-links">
+            <a class="footer-action" href="https://elearning.ua.pt/my/" target="_blank" rel="noopener">eLearning ↗</a>
+            <a class="footer-action" href="https://paco2.ua.pt/" target="_blank" rel="noopener">PACO ↗</a>
+          </div>
+          <div style="display:flex;gap:5px">
+            <button id="lockAppBtn" class="icon-btn" title="Bloquear sessão neste dispositivo" aria-label="Bloquear">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </button>
+            <button id="themeToggle" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema"></button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+    <!-- Main Canvas -->
+    <main class="main">
+      <!-- Top Bar -->
+      <header class="page-header">
+        <div class="header-left">
+          <div class="breadcrumb" id="breadcrumb">UA · 1.º Semestre 2026/27</div>
+          <h1 id="pageTitle">Visão Geral</h1>
+        </div>
+        <div class="header-right">
+          <div class="header-controls" id="headerControls">
+            <div class="segmented" id="typeSegmented" role="group" aria-label="Filtrar por tipo">
+              <button class="seg-btn active" data-type="all">Todos</button>
+              <button class="seg-btn" data-type="projeto">Entregas</button>
+              <button class="seg-btn" data-type="teste_exame">Provas</button>
+            </div>
+            <label class="toggle-chip">
+              <input type="checkbox" id="hideRecurso" />
+              <span>Sem recurso</span>
+            </label>
+          </div>
+          <button id="syncOpenBtn" class="btn btn-subtle btn-ics" title="Transferir simulações e checkboxes entre PC e telemóvel">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>Sincronizar</span>
+          </button>
+          <button id="exportIcsBtn" class="btn btn-subtle btn-ics" title="Exportar exames e entregas para Apple / Google Calendar">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>.ics</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Action Strip -->
+      <section id="actionStrip" class="action-strip"></section>
+
+      <!-- Dynamic Content -->
+      <div id="contentArea" class="content-area"></div>
+
+      <!-- Subtle Footer -->
+      <footer class="main-footer">
+        <span>Encriptado com AES-256 · Disponível offline como PWA no telemóvel e PC.</span>
+        <button id="resetLocalBtn" class="text-btn">Repor simulações locais</button>
+      </footer>
+    </main>
+
+    <!-- Mobile Bottom Thumb Bar -->
+    <nav class="mobile-tabbar" aria-label="Navegação rápida mobile">
+      <button class="mob-tab active" data-view="overview">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Início</span>
+      </button>
+      <button class="mob-tab" data-view="timeline">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+        <span>Exames</span>
+      </button>
+      <button class="mob-tab" data-view="grades">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+        <span>Notas</span>
+      </button>
+      <button class="mob-tab" data-view="absences">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
+        <span>Faltas</span>
+      </button>
+      <button class="mob-tab" data-view="schedule">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+        <span>Horário</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Command Palette (Cmd+K) -->
+  <dialog id="cmdModal" class="modal cmd-modal">
+    <div class="cmd-surface">
+      <div class="cmd-input-wrap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="cmdInput" placeholder="Ir para vista, disciplina, exame, falta, horário ou recurso..." autocomplete="off" />
+        <kbd class="kbd">ESC</kbd>
+      </div>
+      <div id="cmdResults" class="cmd-results"></div>
+    </div>
+  </dialog>
+
+  <!-- Cross-Device Sync Modal -->
+  <dialog id="syncModal" class="modal">
+    <div class="modal-surface">
+      <div class="modal-head">
+        <div>
+          <div class="modal-course">Telemóvel ↔ Computador</div>
+          <h2>Sincronizar marcações e simulações</h2>
+        </div>
+        <button type="button" id="closeSyncBtn" class="icon-btn" aria-label="Fechar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;font-size:0.78rem;color:var(--text-secondary)">
+          Os dados base do PACO e eLearning já aparecem em todos os dispositivos. Usa este código apenas se quiseres passar checkboxes, notas simuladas ou notas pessoais de um dispositivo para outro:
+        </p>
+        <label class="field">
+          <span>Código do estado atual</span>
+          <textarea id="syncCodeBox" rows="3" class="mono" style="font-size:0.74rem"></textarea>
+        </label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="copySyncBtn" class="btn btn-subtle">Copiar código</button>
+          <button type="button" id="applySyncBtn" class="btn btn-solid">Importar código colado</button>
+        </div>
+        <p id="syncFeedback" style="margin:0;font-size:0.75rem;color:var(--green)" hidden></p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Edit Date / Room Modal -->
+  <dialog id="editModal" class="modal">
+    <form method="dialog" id="editForm" class="modal-surface">
+      <div class="modal-head">
+        <div>
+          <div id="modalCourseTag" class="modal-course"></div>
+          <h2 id="modalTitle">Editar avaliação</h2>
+        </div>
+        <button type="button" id="closeModalBtn" class="icon-btn" aria-label="Fechar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editItemId" />
+        <div class="field-row">
+          <label class="field">
+            <span>Data</span>
+            <input type="date" id="editDate" />
+          </label>
+          <label class="field">
+            <span>Hora</span>
+            <input type="time" id="editTime" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Sala / Local</span>
+          <input type="text" id="editLocation" placeholder="Ex.: Sala 12.1.1, Anfiteatro IV..." />
+        </label>
+        <label class="field">
+          <span>Notas pessoais</span>
+          <textarea id="editNote" rows="3" placeholder="Ex.: Rever capítulos 4–6, imprimir formulário..."></textarea>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="clearCustomBtn" class="btn btn-subtle">Repor original</button>
+        <div class="modal-foot-right">
+          <button type="button" id="cancelModalBtn" class="btn btn-subtle">Cancelar</button>
+          <button type="submit" class="btn btn-solid">Guardar</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="./vault.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
