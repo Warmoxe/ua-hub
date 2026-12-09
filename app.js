@@ -490,10 +490,11 @@ function renderActionStrip(allItems) {
       <div class="strip-item strip-amber">
         <div class="strip-left">
           <span class="strip-dot"></span>
-          <span><strong>Novo em FP (09 Dez à tarde):</strong> abre o questionário de Avaliação por Pares (classificar 3 projetos de colegas).</span>
+          <span><strong>Próxima entrega (${pares.shortDay} · ${pares.shortSub}):</strong> ${pares.title}.</span>
         </div>
         <div class="strip-actions">
-          <a class="mini-link" href="${pares.links[0].url}" target="_blank" rel="noopener">Ver aviso ↗</a>
+          <a class="mini-link" href="${pares.links[0].url}" target="_blank" rel="noopener">Avaliar ↗</a>
+          ${pares.links[1] ? `<a class="mini-link" href="${pares.links[1].url}" target="_blank" rel="noopener">${pares.links[1].label} ↗</a>` : ''}
         </div>
       </div>
     `);
@@ -542,6 +543,10 @@ function renderOverview(allItems) {
   const janExams = allItems.filter((i) => i.period === 'normal');
   const upcoming = scoped.filter((i) => !i.done && i.category !== 'recurso').slice(0, 7);
   const mandatoryFaltas = ABSENCES_CONFIG.filter((a) => a.mandatory).reduce((s, a) => s + getAbsenceCount(a), 0);
+  const totalPublishedGrades = Object.values(GRADE_CONFIG).reduce(
+    (s, cfg) => s + cfg.items.filter((it) => it.value !== null).length,
+    0
+  );
 
   const chartRows = Object.entries(COURSES).map(([key, c]) => {
     const res = GRADE_CONFIG[key].compute(getCourseGradeValues(key));
@@ -597,7 +602,7 @@ function renderOverview(allItems) {
           </svg>
           <div class="gauge-meta">
             <div class="gauge-stat-row"><span>Regime</span><strong>Discreta (5/5)</strong></div>
-            <div class="gauge-stat-row"><span>Notas lançadas</span><strong class="mono">5</strong></div>
+            <div class="gauge-stat-row"><span>Notas lançadas</span><strong class="mono">${totalPublishedGrades}</strong></div>
             <div class="gauge-stat-row">
               <span>Faltas c/ limite</span>
               <strong class="mono" style="color:var(--green);cursor:pointer" data-jump-view="absences">${mandatoryFaltas} (Segura) →</strong>
@@ -883,7 +888,7 @@ function renderGrades() {
       <div class="summary-tile">
         <div class="summary-tile-label">Notas lançadas (eLearning)</div>
         <div class="summary-tile-value mono">${publishedCount}</div>
-        <div class="summary-tile-sub">FP · AC · ALGAA</div>
+        <div class="summary-tile-sub">FP · AC · C-IC · ALGAA</div>
       </div>
       <div class="summary-tile">
         <div class="summary-tile-label">Campos simulados</div>
