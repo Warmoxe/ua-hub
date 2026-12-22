@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ua-hub-cache-v4';
+const CACHE_NAME = 'ua-hub-cache-v5';
 const ASSETS = [
   './',
   './index.html',
