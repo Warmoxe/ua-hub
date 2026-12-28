@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<title>Estudo para janeiro</title>
+<meta name="claude:search" content="Hub de estudo para os exames de janeiro de cinco cadeiras de Engenharia Informática. Diz o que estudar agora, tem um plano dia a dia, resumos, exercícios com correção por níveis, treino misto, ficheiros de cada cadeira e contas às notas. Tem o Claude ao lado para tirar dúvidas e mudar o plano. Também: study planner, plano de estudos, quiz app.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181b" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Estudo">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a class="saltar" href="#vista">Saltar para o conteúdo</a>
+<div id="app">
+  <nav id="lado" aria-label="Menu principal"></nav>
+  <header id="topo"><a href="#hoje" class="marca">Estudo</a><a href="#dashboard" class="ico" aria-label="Dashboard"></a><button type="button" data-acao="pesquisar" aria-label="Pesquisar"></button><button type="button" data-acao="claude" class="cla">Claude</button></header>
+  <main id="vista" tabindex="-1"><p class="miolo">A abrir o teu plano…</p></main>
+  <aside id="chat" aria-label="Claude" hidden></aside>
+  <nav id="baixo" aria-label="Menu principal"></nav>
+</div>
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script src="./vault.js"></script>
+<script src="./estudo-dados.js"></script>
+<script src="./app.js"></script>
+<script src="./claude.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous"></script>
+</body>
+</html>
