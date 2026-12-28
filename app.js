@@ -1,8 +1,10 @@
 /* Hub de estudo. Sem bibliotecas, tirando o KaTeX para as fórmulas.
-   A matéria e o plano vêm de estudo-dados.js. Notas, faltas e contactos vêm do cofre cifrado (vault.js) e só aparecem com o PIN.
+   A matéria e o plano vêm de estudo-dados.js. As notas, faltas e contactos de quem fez o site vêm do cofre cifrado (vault.js) e só aparecem com o PIN.
+   No endereço do GitHub, quem não entra com o PIN é visitante: escreve os seus próprios dados, guardados à parte neste aparelho.
    O que o aluno faz fica em saved (localStorage). saved.estudo é um mapa chave -> {v,t}; ganha sempre o registo mais recente.
    Chaves: t:ID tarefa feita, l:UC.TOPICO estudado, e:UC.TOPICO.N exercício (1 certo, 0 a rever),
-           m:ID tarefa mudada de dia ("x" = retirada), x:ID tarefa acrescentada, q:UC.TOPICO.ID exercício pedido ao Claude. */
+           m:ID tarefa mudada de dia ("x" = retirada), x:ID tarefa acrescentada, q:UC.TOPICO.ID exercício pedido ao Claude.
+           Só de visitantes: w:ID turma e limite de faltas, a:ID aula do horário, p:ID entrega, o:plano plano vazio, o:ola boas-vindas lidas. */
 const Hub = (() => {
   const { UCS, PLANO, FEITAS, FICHEIROS, E } = window.ESTUDO;
   const $ = (s, r = document) => r.querySelector(s);
@@ -29,11 +31,13 @@ const Hub = (() => {
   const quando = (d) => { const n = dias(hoje(), d); return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n > 0 ? `daqui a ${n} dias` : n === -1 ? 'ontem' : `há ${-n} dias`; };
 
   /* ---------- estado ---------- */
-  const GUARDA = 'ua_hub_state_v2', CHAVE_COFRE = 'ua_hub_key_v1';
+  const CHAVE_COFRE = 'ua_hub_key_v1', GUARDAS = { eu: 'ua_hub_state_v2', visita: 'ua_hub_visitante_v1' };
   const saved = { estudo: {}, tema: 'auto', letra: 'normal', menu: 'aberto' };
   const ler = (k) => { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch { return null; } };
+  let perfil = NO_CLAUDE || ler(CHAVE_COFRE) ? 'eu' : 'visita';
+  const visita = () => perfil === 'visita';
   const ouvintes = [];
-  const gravar = () => { try { localStorage.setItem(GUARDA, JSON.stringify(saved)); } catch { /* sem armazenamento */ } };
+  const gravar = () => { try { localStorage.setItem(GUARDAS[perfil], JSON.stringify(saved)); } catch { /* sem armazenamento */ } };
   const val = (k) => saved.estudo[k]?.v;
   function por(k, v) { saved.estudo[k] = { v, t: Math.max(Date.now(), (saved.estudo[k]?.t || 0) + 1) }; gravar(); ouvintes.forEach((f) => f()); }
 
@@ -47,8 +51,13 @@ const Hub = (() => {
     q: (i, v) => topOk(i, 1) && /\.c[^.]*$/.test(i) && typeof v === 'object' && texto_(v.q, 4000) && texto_(v.s, 6000) && [1, 2, 3].includes(v.d) && (v.k === 'ab' || (v.k === 'num' && num(v.a, -1e15, 1e15)) || (v.k === 'mc' && Array.isArray(v.o) && v.o.length === 4 && v.o.every((o) => texto_(o, 800)) && [0, 1, 2, 3].includes(v.a))),
     i: (i, v) => /^[a-z0-9]{1,30}$/.test(i) && typeof v === 'object' && texto_(v.txt, 700),
     c: (i, v) => ID.test(i) && typeof v === 'object' && Object.entries(v).every(([k, x]) => (k === 'date' ? eData(x) : k === 'time' ? /^([01]\d|2[0-3]):[0-5]\d$/.test(x) : ['location', 'note'].includes(k) && texto_(x, 1000))),
-    g: (i, v) => ID.test(i) && num(v, 0, 20), f: (i, v) => ID.test(i) && num(v, 0, 200) && Number.isInteger(v), d: (i, v) => ID.test(i) && sim(v), n: (i, v) => /^[a-z]+\.\d+$/.test(i) && num(v, 0, 20)
+    g: (i, v) => ID.test(i) && num(v, 0, 20), f: (i, v) => ID.test(i) && num(v, 0, 200) && Number.isInteger(v), d: (i, v) => ID.test(i) && sim(v), n: (i, v) => /^[a-z]+\.\d+$/.test(i) && num(v, 0, 20),
+    w: (i, v) => ID.test(i) && typeof v === 'object' && texto_(v.turma, 40) && (v.lim === null || (num(v.lim, 0, 200) && Number.isInteger(v.lim))),
+    a: (i, v) => ID.test(i) && typeof v === 'object' && [0, 1, 2, 3, 4, 5].includes(v.dia) && eHora(v.de) && eHora(v.ate) && Boolean(uc(v.uc)) && texto_(v.turma, 40) && texto_(v.sala, 40),
+    p: (i, v) => ID.test(i) && typeof v === 'object' && Boolean(uc(v.uc)) && texto_(v.txt, 140) && eData(v.d) && (v.link === '' || (texto_(v.link, 500) && /^https:\/\//.test(v.link))),
+    o: (i, v) => ['plano', 'ola'].includes(i) && sim(v)
   };
+  const eHora = (x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
   const ID = /^[a-z0-9-]{1,40}$/;
   function vale(k, x) {
     if (!x || typeof x !== 'object' || !num(x.t, 0, Date.now() + 864e5) || !('v' in x)) return false;
@@ -84,15 +93,36 @@ const Hub = (() => {
   async function abrirCofre(key) {
     const v = window.UA_VAULT;
     cofre = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(v.iv) }, key, bytes(v.ct))));
-    chaveCofre = key; mudouCofre();
+    chaveCofre = key; mudarPerfil('eu'); mudouCofre();
   }
-  /* As chaves das API (Groq e Gemini) ficam só neste aparelho, cifradas com a chave que sai do PIN. Nunca entram no código nem no GitHub. */
-  const guardaIA = (p) => 'ua_hub_' + p + '_v1', b64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
+  /* Lê o que este perfil tem guardado neste aparelho. */
+  function carregar(inicio) {
+    saved.estudo = {};
+    try {
+      const g = JSON.parse(ler(GUARDAS[perfil]) || '{}');
+      if (['light', 'dark', 'auto'].includes(g.tema)) saved.tema = g.tema; if (['normal', 'grande', 'enorme'].includes(g.letra)) saved.letra = g.letra; if (['aberto', 'fechado'].includes(g.menu)) saved.menu = g.menu;
+      if (typeof g.modelo === 'string') saved.modelo = g.modelo; if (typeof g.ia === 'string') saved.ia = g.ia; juntarTudo(g); /* no fim, porque volta a gravar tudo */
+    } catch { /* guarda ilegível: começa de novo */ }
+    if (inicio && visita() && !ler(GUARDAS.visita)) { /* quem já estudava aqui sem PIN fica com o progresso, menos se o aparelho mostrar que houve um PIN */
+      try {
+        const g = JSON.parse(ler(GUARDAS.eu) || '{}'), e = Object.entries(g.estudo || {});
+        if (!ler('ua_hub_groq_v1') && !ler('ua_hub_gemini_v1') && !e.some(([k]) => /^[gfd]:/.test(k))) juntar(Object.fromEntries(e.filter(([k]) => /^[tlemxqi]:/.test(k))));
+      } catch { /* nada para trazer */ }
+    }
+  }
+  function mudarPerfil(p) {
+    if (perfil === p || NO_CLAUDE) return;
+    perfil = p; sorteios = {}; $('#aviso').classList.remove('ver'); $('#aviso').replaceChildren(); carregar(); gravar(); aspeto();
+  }
+  /* As chaves das API (Groq e Gemini) ficam só neste aparelho: a de quem tem o PIN, cifrada com a chave que sai dele; a de um visitante, tal como a colou. Nunca entram no código nem no GitHub. */
+  const guardaIA = (p) => (visita() ? 'ua_hub_visitante_' : 'ua_hub_') + p + '_v1', b64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
   async function lerChave(p) {
+    if (visita()) return ler(guardaIA(p));
     try { const g = JSON.parse(ler(guardaIA(p))); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(g.iv) }, chaveCofre, bytes(g.ct))); } catch { return null; }
   }
   async function guardarChave(p, k) {
     if (!k) { try { localStorage.removeItem(guardaIA(p)); } catch { /* nada guardado */ } return; }
+    if (visita()) { try { localStorage.setItem(guardaIA(p), k); } catch { /* só nesta visita */ } return; }
     const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chaveCofre, new TextEncoder().encode(k));
     try { localStorage.setItem(guardaIA(p), JSON.stringify({ iv: b64(iv), ct: b64(ct) })); } catch { /* só nesta visita */ }
   }
@@ -106,11 +136,36 @@ const Hub = (() => {
   const esquecerPin = () => { try { localStorage.removeItem(CHAVE_COFRE); sessionStorage.removeItem(CHAVE_COFRE); } catch { /* nada guardado */ } };
   async function tentarAbrir() {
     const raw = ler(CHAVE_COFRE);
-    if (!raw || !window.UA_VAULT || !crypto.subtle) return;
-    try { await abrirCofre(await crypto.subtle.importKey('raw', bytes(raw), 'AES-GCM', false, ['encrypt', 'decrypt'])); desenhar(); } catch { esquecerPin(); }
+    const sair = () => { esquecerPin(); mudarPerfil('visita'); mudouCofre(); desenhar(); };
+    if (!raw) return;
+    if (!window.UA_VAULT || !crypto.subtle) return NO_CLAUDE ? undefined : sair();
+    try { await abrirCofre(await crypto.subtle.importKey('raw', bytes(raw), 'AES-GCM', false, ['encrypt', 'decrypt'])); desenhar(); } catch { sair(); }
   }
   const NO_COFRE = { algaa: 'ALGAA', iei: 'IEI', cic: 'CIC', fp: 'FP', ac: 'AC' };
   const PROVA = { algaa: ['algaa-t2', 'algaa-recurso'], iei: ['iei-ntp', 'iei-recurso'], cic: ['cic-t2', 'cic-recurso'], fp: ['fp-apf', 'fp-recurso'], ac: ['ac-t2-p2', 'ac-recurso'] };
+
+  /* As regras de avaliação são das cadeiras, iguais para toda a gente. Os valores são de quem os escreve. */
+  const AVALIA = {
+    FP: [['atp1', 'ATP1, 1.ª prova teórico-prática', 0.15], ['api', 'API, avaliação prática intermédia', 0.1], ['proj', 'Projeto', 0.05], ['aa', 'AA, avaliação nas aulas', 0.05], ['atp2', 'ATP2, 2.ª prova teórico-prática', 0.15], ['apf', 'APF, avaliação prática final', 0.5]],
+    AC: [['t1', 'Teste TP 1', 0.3], ['p1', 'Teste P 1', 0.16], ['ac', 'Exercícios nas aulas práticas', 0.04], ['t2', 'Teste TP 2', 0.3], ['p2', 'Teste P 2', 0.2]],
+    ALGAA: [['t1', 'Prova escrita 1', 0.5], ['t2', 'Prova escrita 2', 0.5]], CIC: [['t1', 'Teste 1', 0.5], ['t2', 'Teste 2', 0.5]],
+    IEI: [['p1', 'Projeto prático I', 0.25], ['p2', 'Projeto prático II', 0.25], ['ntp', 'Exame teórico-prático', 0.5]]
+  };
+  const NOTAS_VISITA = Object.fromEntries(Object.entries(AVALIA).map(([c, l]) => [c, { items: l.map(([i, label, weight]) => ({ id: `${c.toLowerCase()}-g-${i}`, label, weight, value: null })) }]));
+  const TURMAS = [['FP', 'p', 'Prática', 2], ['FP', 'tp', 'Teórico-prática', 4], ['IEI', 'tp', 'Teórico-prática', 4], ['AC', 'p', 'Prática', 2], ['AC', 'tp', 'Teórico-prática', null], ['CIC', 'tp', 'Teórico-prática', null], ['ALGAA', 'tp', 'Teórico-prática', null]];
+  const SEMANA = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const meus = (letra) => Object.entries(saved.estudo).filter(([k, x]) => k.startsWith(letra + ':') && x.v).map(([k, x]) => [k.slice(2), x.v]);
+  function dadosVisita() {
+    const aulas = meus('a');
+    return {
+      visita: true, student: {}, courses: {}, grades: NOTAS_VISITA,
+      absences: TURMAS.map(([course, k, compType, max]) => { const id = `v-${course.toLowerCase()}-${k}`, w = val('w:' + id) || { turma: '', lim: max }; return { id, course, compType, turma: w.turma, mandatory: w.lim !== null, maxAllowed: w.lim, absences: 0, dates: [] }; }),
+      assessments: meus('p').map(([id, p]) => ({ id, course: NO_COFRE[p.uc], category: 'projeto', title: p.txt, date: p.d, defaultDone: 0, links: p.link ? [{ url: p.link }] : [] })),
+      weeklySchedule: SEMANA.map((day, i) => ({ day, slots: aulas.filter(([, a]) => a.dia === i).sort((x, y) => x[1].de.localeCompare(y[1].de)).map(([id, a]) => ({ id, time: `${a.de} às ${a.ate}`, course: NO_COFRE[a.uc], turma: a.turma, room: a.sala })) })).filter((d, i) => i < 5 || d.slots.length)
+    };
+  }
+  /* Os dados pessoais que a página mostra: os do cofre, os do visitante, ou nenhuns enquanto o cofre abre. */
+  const pessoal = () => cofre || (visita() ? dadosVisita() : null);
 
   const media = (pares) => { let s = 0, p = 0; for (const [v, w] of pares) if (v !== null && v !== undefined && !Number.isNaN(v)) { s += v * w; p += w; } return p ? s / p : null; };
   const minimo = (rot, x, min) => (x === null ? [] : [{ rot, x, min, ok: x >= min }]);
@@ -133,11 +188,11 @@ const Hub = (() => {
     }
   };
   const simulada = (id) => typeof val('g:' + id) === 'number';
-  const notas = (u) => Object.fromEntries(cofre.grades[NO_COFRE[u.id]].items.map((i) => [i.id, simulada(i.id) ? val('g:' + i.id) : i.value]));
+  const notas = (u) => Object.fromEntries((cofre?.grades || NOTAS_VISITA)[NO_COFRE[u.id]].items.map((i) => [i.id, simulada(i.id) ? val('g:' + i.id) : i.value]));
   /* A nota mais baixa que, igual em tudo o que falta, dá 9,5 no fim e cumpre todos os mínimos. */
   function preciso(u) {
-    if (!cofre) return null;
-    const v = notas(u), itens = cofre.grades[NO_COFRE[u.id]].items, falta = itens.filter((i) => v[i.id] === null || v[i.id] === undefined), peso = falta.reduce((a, i) => a + i.weight, 0);
+    if (!cofre && !visita()) return null;
+    const v = notas(u), itens = (cofre?.grades || NOTAS_VISITA)[NO_COFRE[u.id]].items, falta = itens.filter((i) => v[i.id] === null || v[i.id] === undefined), peso = falta.reduce((a, i) => a + i.weight, 0);
     if (!falta.length) return { x: null, n: 0, peso };
     const passa = (x) => { const r = CONTAS[NO_COFRE[u.id]]({ ...v, ...Object.fromEntries(falta.map((i) => [i.id, x])) }); return r.total >= 9.5 - 1e-9 && r.min.every((m) => m.x >= m.min - 1e-9); };
     if (!passa(20)) return { x: Infinity, n: falta.length, peso };
@@ -146,7 +201,7 @@ const Hub = (() => {
   }
   const acima = (x) => nf(Math.ceil(x * 10 - 1e-6) / 10);
   function frasePreciso(u) {
-    if (passou(provaDe(u))) return cofre && preciso(u)?.x === null ? '' : 'Já fizeste esta prova.';
+    if (passou(provaDe(u))) return preciso(u)?.x === null ? '' : 'Já fizeste esta prova.';
     const q = preciso(u);
     if (!q || q.x === null || q.peso > 0.95) return '';
     if (q.x === 0) return 'Já tens o suficiente para passar.';
@@ -185,14 +240,15 @@ const Hub = (() => {
   const nEstudados = (u) => u.topicos.filter((t) => estudado(u, t)).length;
 
   /* ---------- tarefas do plano ---------- */
+  const planoBase = () => (visita() && val('o:plano') === 1 ? [] : PLANO);
   function tarefas() {
     const l = [];
-    for (const [d, ts] of PLANO) ts.forEach((t, i) => { const id = `${d}.${i}`, m = val('m:' + id); if (m !== 'x') l.push({ id, d: m || d, uc: t[0], top: t[1], min: t[2], txt: t[3], link: t[4], orig: d }); });
+    for (const [d, ts] of planoBase()) ts.forEach((t, i) => { const id = `${d}.${i}`, m = val('m:' + id); if (m !== 'x') l.push({ id, d: m || d, uc: t[0], top: t[1], min: t[2], txt: t[3], link: t[4], orig: d }); });
     for (const [k, x] of Object.entries(saved.estudo)) if (k.startsWith('x:') && x.v && uc(x.v.uc) && eData(x.v.d)) { const id = k.slice(2), m = val('m:' + id); if (m !== 'x') l.push({ id, ...x.v, d: m || x.v.d, min: Number(x.v.min) || 30, minha: 1 }); }
     return l.sort((a, b) => a.d.localeCompare(b.d));
   }
   const eTopico = (t) => Boolean(t.top && t.top !== 'treino' && topico(uc(t.uc), t.top));
-  const feita = (t) => (val('t:' + t.id) ?? (FEITAS.includes(t.id) ? 1 : eTopico(t) ? val(`l:${t.uc}.${t.top}`) : 0)) === 1;
+  const feita = (t) => (val('t:' + t.id) ?? (!visita() && FEITAS.includes(t.id) ? 1 : eTopico(t) ? val(`l:${t.uc}.${t.top}`) : 0)) === 1;
   const nomeTarefa = (t) => (eTopico(t) ? topico(uc(t.uc), t.top).t : t.top === 'treino' ? 'Treino misto: volta ao que falhaste' : t.txt);
   function marcarTarefa(t, v, f = por) { f('t:' + t.id, v); if (eTopico(t)) f(`l:${t.uc}.${t.top}`, v); }
   function marcarTopico(u, t, v, f = por) { f(`l:${u.id}.${t.id}`, v); tarefas().filter((x) => x.uc === u.id && x.top === t.id).forEach((x) => f('t:' + x.id, v)); }
@@ -223,7 +279,7 @@ const Hub = (() => {
     hoje: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>', plano: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
     treino: '<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/><path d="m9.5 12 2 2 3.5-4"/>', disciplinas: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', provas: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
     notas: '<path d="M5 20V10M12 20V4M19 20v-7"/>', definicoes: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', mais: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
-    pesquisar: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>', claude: '<path d="M5 5h14v11H11l-4 4v-4H5z"/>', fechar: '<path d="m6 6 12 12M18 6 6 18"/>', dashboard: '<rect x="4" y="4" width="7" height="9" rx="1.5"/><rect x="13" y="4" width="7" height="5" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/><rect x="4" y="15" width="7" height="5" rx="1.5"/>', menu: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>'
+    pesquisar: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>', claude: '<path d="M5 5h14v11H11l-4 4v-4H5z"/>', fechar: '<path d="m6 6 12 12M18 6 6 18"/>', dashboard: '<rect x="4" y="4" width="7" height="9" rx="1.5"/><rect x="13" y="4" width="7" height="5" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/><rect x="4" y="15" width="7" height="5" rx="1.5"/>', menu: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>', entrar: '<circle cx="8" cy="12" r="4"/><path d="M12 12h8M17 12v3"/>'
   };
   const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
   const fora = (h, t, c = '') => `<a href="${E(h)}" target="_blank" rel="noopener" ${c ? `class="${c}"` : ''}>${t}</a>`;
@@ -239,7 +295,9 @@ const Hub = (() => {
     return `<li class="tarefa${ok ? ' ok' : ''}"><label for="${E(k)}"><input type="checkbox" id="${E(k)}" data-tarefa="${E(t.id)}" ${ok ? 'checked' : ''}><span>${sigla(u)} <span class="nome">${E(nomeTarefa(t))}</span><small>${horas(t.min)}${t.minha ? ', acrescentada' : t.d !== t.orig ? `, vinha de ${curta(t.orig)}` : ''}</small></span></label><span class="acoes">${botaoTarefa(t)}<button type="button" class="nu" data-mudar="${E(t.id)}" aria-label="Mudar ${E(nomeTarefa(t))}">${ic('mais')}</button></span></li>`;
   }
   const lista = (ts) => `<ul class="tarefas">${ts.map(linhaTarefa).join('')}</ul>`;
-  const cartaoPin = (para) => `<form class="pin" data-pin><h2>${para}</h2><p>Escreve o teu PIN. A matéria, o plano e os exercícios não precisam dele.</p><div class="campo"><input type="password" id="pin" autocomplete="current-password" aria-label="PIN" required><button class="bt cheio">Abrir</button></div><label class="marca-pin"><input type="checkbox" id="pinL" checked> Não voltar a pedir neste aparelho</label><p class="erro" role="alert" hidden></p></form>`;
+  const cartaoPin = (para, t = 'Escreve o teu PIN. A matéria, o plano e os exercícios não precisam dele.') => `<form class="pin" data-pin>${para ? `<h2>${para}</h2>` : ''}<p>${t}</p><div class="campo"><input type="password" id="pin" autocomplete="current-password" aria-label="PIN" required><button class="bt cheio">Abrir</button></div><label class="marca-pin"><input type="checkbox" id="pinL" checked> Não voltar a pedir neste aparelho</label><p class="erro" role="alert" hidden></p></form>`;
+
+  const botaoEntrar = (c = 'bt') => `<button type="button" class="${c}" data-acao="entrar">Entrar com PIN</button>`;
 
   /* ---------- exercício ---------- */
   const mat = (el) => window.renderMathInElement?.(el, { delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });
@@ -292,33 +350,34 @@ const Hub = (() => {
   const COMO = { fp: 'Escreve no computador e sem IA, como na prova. Depois cola os testes.', ac: 'Resolve no papel. Os programas, confirma-os no MARS.', iei: 'Nas perguntas de terminal, experimenta o comando antes de ver a solução.' };
 
   /* ---------- vistas ---------- */
-  const entregasVivas = () => (cofre ? cofre.assessments.filter((x) => x.category === 'projeto' && !(val('d:' + x.id) ?? x.defaultDone) && x.date && Math.abs(dias(hoje(), x.date)) < 14) : []);
+  const entregasVivas = (ate = 14) => (pessoal()?.assessments || []).filter((x) => { const n = x.date && dias(hoje(), x.date); return x.category === 'projeto' && !(val('d:' + x.id) ?? x.defaultDone) && x.date && n > -14 && n < ate; });
   function contagem(d, h) {
     const s = Math.max(0, Math.floor((+data(d) + (+h.slice(0, 2) * 60 + +h.slice(3)) * 6e4 - Date.now()) / 1000)), p = (n) => String(Math.floor(n)).padStart(2, '0');
     return `${s >= 86400 ? Math.floor(s / 86400) + ' d ' : ''}${p(s % 86400 / 3600)}:${p(s % 3600 / 60)}:${p(s % 60)}`;
   }
+  const boasVindas = () => (visita() && val('o:ola') !== 1 ? `<div class="pin"><h2>Este espaço é teu</h2><p>Escreve as tuas notas, faltas, horário e entregas, e o site faz as contas. Fica tudo só neste aparelho e mais ninguém vê.</p><div class="botoes"><a class="bt cheio" href="#notas">Escrever as minhas notas</a><a class="bt" href="#horario">Pôr o meu horário</a><button type="button" class="bt" data-acao="ola">Percebi</button></div></div>` : '');
   function vDashboard() {
     const h = hoje(), ps = provas(), p = ps.find((x) => !passou(x)), a = agora(), dia = tarefas().filter((t) => t.d === h), feitas = dia.filter(feita).length;
     const linha = (u, d, nome, sub, acao) => `<li class="u-${u.id}"><time datetime="${d}"><b>${data(d).getDate()}</b> ${MES[data(d).getMonth()]}</time><div><span class="nome">${sigla(u)} ${E(nome)}</span><small>${E(sub)}</small></div>${acao}</li>`;
-    const entregas = entregasVivas().map((x) => { const u = UCS.find((y) => NO_COFRE[y.id] === x.course), l = (x.links || []).find((y) => /^https:\/\//.test(y.url)); return [x.date, linha(u, x.date, x.title, x.date < h ? `O prazo acabou ${quando(x.date)}, por confirmar` : `Entrega ${quando(x.date)}`, `<span class="botoes">${l ? fora(l.url, 'Abrir', 'bt') : ''}<button type="button" class="bt" data-entregue="${E(x.id)}">Já entreguei</button></span>`)]; });
+    const D = pessoal(), entregas = entregasVivas(D?.visita ? 400 : 14).map((x) => { const u = UCS.find((y) => NO_COFRE[y.id] === x.course), l = (x.links || []).find((y) => /^https:\/\//.test(y.url)); return [x.date, linha(u, x.date, x.title, x.date < h ? `O prazo acabou ${quando(x.date)}, por confirmar` : `Entrega ${quando(x.date)}`, `<span class="botoes">${l ? fora(l.url, 'Abrir', 'bt') : ''}<button type="button" class="bt" data-entregue="${E(x.id)}">Já entreguei</button></span>`)]; });
     const exames = ps.filter((x) => !passou(x)).map((x) => [x.d, linha(x.u, x.d, x.nome, `${maiusc(quando(x.d))}, às ${x.h}`, `<a class="bt" href="#uc-${x.u.id}-notas" aria-label="Ver a prova de ${x.u.sigla}">Ver</a>`)]);
     let notasH = `<article class="cartao larga">${cartaoPin('Média, faltas e notas')}</article>`, barrasH = '';
-    if (cofre) {
+    if (D) {
       const tot = ps.map(({ u }) => [u, CONTAS[NO_COFRE[u.id]](notas(u)).total]), com = tot.filter((x) => x[1] !== null), m = com.length ? com.reduce((s, x) => s + x[1], 0) / com.length : null;
-      const lancadas = UCS.flatMap((u) => { const v = notas(u); return Object.values(v).filter((x) => x !== null && x !== undefined); }).length, sim = UCS.some((u) => cofre.grades[NO_COFRE[u.id]].items.some((i) => simulada(i.id)));
-      const ob = cofre.absences.filter((x) => x.mandatory), pior = ob.map((x) => [x, x.maxAllowed - faltas(x)]).sort((x, y) => x[1] - y[1]), lim = pior.filter((x) => x[1] <= 0), C = 2 * Math.PI * 42;
-      const fr = !pior.length ? '' : lim.length ? lim.map(([x, r]) => `${UCS.find((u) => NO_COFRE[u.id] === x.course).sigla} ${E(x.turma)}: ${faltas(x)} de ${x.maxAllowed}, ${r < 0 ? 'passaste o limite' : 'não podes faltar mais'}`).join('<br>') : 'Todas dentro do limite';
-      notasH = `<article class="cartao"><header class="cab"><h2>Média e faltas</h2><a href="#notas">Ver tudo</a></header><div class="anel"><svg viewBox="0 0 100 100" role="img" aria-label="Média ${m === null ? 'por calcular' : nf(m) + ' em 20'}"><circle cx="50" cy="50" r="42"/>${m === null ? '' : `<circle class="v" cx="50" cy="50" r="42" stroke-dasharray="${C * m / 20} ${C}"/>`}<text x="50" y="49">${m === null ? '–' : nf(m)}</text><text class="de" x="50" y="66">em 20</text></svg><dl><dt>Média até agora</dt><dd>${sim ? 'Inclui notas simuladas' : `${lancadas} notas lançadas`}</dd><dt>Faltas</dt><dd class="${lim.length ? 'rever' : ''}">${fr}</dd></dl></div></article>`;
-      barrasH = `<article class="cartao"><header class="cab"><h2>Notas por disciplina</h2><a href="#notas">Simular</a></header><ul class="barras">${tot.map(([u, x]) => `<li class="u-${u.id}"><a href="#uc-${u.id}-notas" title="${u.nome}: ${x === null ? 'sem notas' : nf(x) + ' em 20'}. ${E(frasePreciso(u))}"><span>${u.sigla}</span><span class="calha"><i style="width:${x === null ? 0 : x * 5}%"></i></span><b>${x === null ? '–' : nf(x)}</b></a></li>`).join('')}</ul><p><small>O traço marca 9,5. As notas são só do que já saiu.</small></p></article>`;
+      const lancadas = UCS.flatMap((u) => { const v = notas(u); return Object.values(v).filter((x) => x !== null && x !== undefined); }).length, sim = !D.visita && UCS.some((u) => cofre.grades[NO_COFRE[u.id]].items.some((i) => simulada(i.id)));
+      const ob = D.absences.filter((x) => x.mandatory), pior = ob.map((x) => [x, x.maxAllowed - faltas(x)]).sort((x, y) => x[1] - y[1]), lim = pior.filter((x) => x[1] <= 0), C = 2 * Math.PI * 42;
+      const fr = !pior.length ? '' : lim.length ? lim.map(([x, r]) => `${UCS.find((u) => NO_COFRE[u.id] === x.course).sigla} ${E(x.turma || x.compType)}: ${faltas(x)} de ${x.maxAllowed}, ${r < 0 ? 'passaste o limite' : 'não podes faltar mais'}`).join('<br>') : 'Todas dentro do limite';
+      notasH = `<article class="cartao"><header class="cab"><h2>Média e faltas</h2><a href="#notas">${D.visita ? 'Escrever' : 'Ver tudo'}</a></header><div class="anel"><svg viewBox="0 0 100 100" role="img" aria-label="Média ${m === null ? 'por calcular' : nf(m) + ' em 20'}"><circle cx="50" cy="50" r="42"/>${m === null ? '' : `<circle class="v" cx="50" cy="50" r="42" stroke-dasharray="${C * m / 20} ${C}"/>`}<text x="50" y="49">${m === null ? '–' : nf(m)}</text><text class="de" x="50" y="66">em 20</text></svg><dl><dt>Média até agora</dt><dd>${sim ? 'Inclui notas simuladas' : `${lancadas} ${lancadas === 1 ? 'nota' : 'notas'} ${D.visita ? (lancadas === 1 ? 'escrita por ti' : 'escritas por ti') : 'lançadas'}`}</dd><dt>Faltas</dt><dd class="${lim.length ? 'rever' : ''}">${fr}</dd></dl></div></article>`;
+      barrasH = `<article class="cartao"><header class="cab"><h2>Notas por disciplina</h2><a href="#notas">${D.visita ? 'Escrever' : 'Simular'}</a></header><ul class="barras">${tot.map(([u, x]) => `<li class="u-${u.id}"><a href="#uc-${u.id}-notas" title="${u.nome}: ${x === null ? 'sem notas' : nf(x) + ' em 20'}. ${E(frasePreciso(u))}"><span>${u.sigla}</span><span class="calha"><i style="width:${x === null ? 0 : x * 5}%"></i></span><b>${x === null ? '–' : nf(x)}</b></a></li>`).join('')}</ul><p><small>O traço marca 9,5. ${D.visita ? 'As contas usam só as notas que escreveste.' : 'As notas são só do que já saiu.'}</small></p></article>`;
     }
-    return `<div class="miolo dash"><header class="cab"><h1>Dashboard</h1>${cofre ? `<span>Dados de ${E(cofre.student.lastSync)}</span>` : ''}</header>
-      <section class="agora"><p>Estudo de hoje: ${dia.length ? `${feitas} de ${dia.length} tarefas feitas` : 'sem tarefas'}</p><h2>${a ? E(nomeTarefa(a)) : 'Plano terminado'}</h2><div class="botoes">${a ? botaoTarefa(a, 'bt cheio') : ''}<a class="bt" href="#hoje">Ir para o estudo</a>${a ? `<span>${uc(a.uc).sigla}, ${horas(a.min)}</span>` : ''}</div></section>
+    return `<div class="miolo dash"><header class="cab"><h1>Dashboard</h1>${cofre ? `<span>Dados de ${E(cofre.student.lastSync)}</span>` : ''}</header>${boasVindas()}
+      <section class="agora"><p>Estudo de hoje: ${dia.length ? `${feitas} de ${dia.length} tarefas feitas` : 'sem tarefas'}</p><h2>${a ? E(nomeTarefa(a)) : tarefas().length ? 'Plano terminado' : 'Ainda não tens tarefas'}</h2><div class="botoes">${a ? botaoTarefa(a, 'bt cheio') : ''}<a class="bt" href="#hoje">Ir para o estudo</a>${a ? `<span>${uc(a.uc).sigla}, ${horas(a.min)}</span>` : ''}</div></section>
       <div class="grelha">
         ${p ? `<article class="cartao u-${p.u.id}"><header class="cab"><h2>Próxima prova</h2><a href="#uc-${p.u.id}-notas">Ver</a></header><p id="contagem" data-d="${p.d}" data-h="${p.h}" role="timer" aria-live="off">${contagem(p.d, p.h)}</p><p>${sigla(p.u)} ${p.nome}</p><p><small>${maiusc(longa(p.d))}, às ${p.h}. ${E(p.local)}</small></p></article>` : ''}
         ${notasH}
         <article class="cartao"><header class="cab"><h2>Época normal</h2><a href="#provas">Calendário</a></header><ul class="datas">${ps.map((x) => `<li class="u-${x.u.id}${passou(x) ? ' passada' : ''}"><a href="#uc-${x.u.id}-notas"><i></i><span>${x.u.sigla}</span><span>${mini(x.d)}, ${x.h}</span></a></li>`).join('')}</ul></article>
       </div>
-      <div class="grelha duas"><article class="cartao"><header class="cab"><h2>Próximas entregas e exames</h2><a href="#plano">Plano</a></header><ul class="proximas">${[...entregas, ...exames].sort((x, y) => x[0].localeCompare(y[0])).map((x) => x[1]).join('') || '<li>Está tudo feito.</li>'}</ul></article>
+      <div class="grelha duas"><article class="cartao"><header class="cab"><h2>Próximas entregas e exames</h2><a href="#plano">Plano</a></header><ul class="proximas">${[...entregas, ...exames].sort((x, y) => x[0].localeCompare(y[0])).map((x) => x[1]).join('') || '<li>Está tudo feito.</li>'}</ul>${D?.visita ? '<button type="button" class="bt" data-novo="entrega">Acrescentar entrega</button>' : ''}</article>
       <div class="pilha">${barrasH}<article class="cartao"><h2>Atalhos</h2><ul class="menu">${[['horario', 'Horário do semestre', 'provas'], ['notas', 'Notas e faltas', 'notas'], ['disciplinas', 'Disciplinas e ficheiros', 'disciplinas']].map(([l, n, i]) => `<li><a href="#${l}">${ic(i)}<span class="nome">${n}</span></a></li>`).join('')}</ul></article></div></div></div>`;
   }
   function vHoje() {
@@ -329,11 +388,12 @@ const Hub = (() => {
       const e = ps.find((x) => x.d === d), l = ts.filter((t) => t.d === d), ok = l.length && l.every(feita), r = `${curta(d)}: ${e ? `prova de ${e.u.sigla}, ` : ''}${l.length ? horas(soma(l)) + ' de estudo' : 'sem estudo'}${ok ? ', feito' : ''}`;
       return `<a href="#dia-${d}" class="${e ? 'pv' : ''}${ok ? ' feito' : ''}${d === h ? ' hoje' : ''}" title="${r}" aria-label="${r}">${e ? `<b>${e.u.sigla.replace('Cálculo I-C', 'Cálculo')}</b>` : ''}<i style="height:${Math.max(2, Math.round(100 * soma(l) / max))}%"></i><span>${data(d).getDate()}</span></a>`;
     }).join('');
-    const falta = dia.filter((t) => !feita(t)), nota = PLANO.find((x) => x[0] === h)?.[2];
+    const falta = dia.filter((t) => !feita(t)), nota = planoBase().find((x) => x[0] === h)?.[2];
     const entregas = entregasVivas();
     return `<section class="faixa u-${p.u.id}"><div class="miolo"><h1>${n === 0 ? `Hoje é a prova de ${p.u.sigla}` : `${n === 1 ? 'Falta 1 dia' : `Faltam ${n} dias`} para ${p.u.sigla}`}</h1><p>${maiusc(longa(p.d))}, às ${p.h}. ${frasePreciso(p.u)}</p><div class="carga" role="group" aria-label="Horas de estudo por dia até às provas">${barras}</div></div></section>
     <div class="miolo">
       ${a ? `<section class="agora u-${a.uc}"><p>${a.d === h ? 'Começa por aqui' : a.d < h ? 'Hoje está feito. Ficou para trás:' : `Hoje está feito. A seguir, ${quando(a.d)}:`}</p><h2>${E(nomeTarefa(a))}</h2><div class="botoes">${botaoTarefa(a, 'bt cheio grande') || ''}<span>${uc(a.uc).sigla}, ${horas(a.min)}</span></div></section>` : ''}
+      ${boasVindas()}
       ${entregas.map((x) => { const u = UCS.find((y) => NO_COFRE[y.id] === x.course), l = (x.links || []).find((y) => /^https:\/\//.test(y.url)); return `<div class="alerta"><p><b>${u.sigla}: ${E(x.title)}</b><br>${x.date < h ? `O prazo acabou ${quando(x.date)} e está por confirmar.` : `O prazo é ${quando(x.date)}.`}</p><div class="botoes">${l ? fora(l.url, 'Abrir', 'bt') : ''}<button type="button" class="bt" data-entregue="${E(x.id)}">Já está entregue</button></div></div>`; }).join('')}
       <section><header class="cab"><h2>${dia.length ? 'Hoje' : 'Hoje não tens tarefas'}</h2>${dia.length ? `<span>${falta.length ? `faltam ${horas(soma(falta))}` : 'tudo feito'}</span>` : ''}</header>${nota ? `<p>${nota}</p>` : ''}${dia.length ? lista(dia) : ''}
       <div class="botoes"><button type="button" class="bt" data-acao="nova">Acrescentar tarefa</button><a class="bt" href="#plano">Ver o plano todo</a></div></section>
@@ -347,10 +407,10 @@ const Hub = (() => {
   function vPlano(alvo) {
     const h = hoje(), ps = provas().filter((p) => !planoUC || p.u.id === planoUC), ts = tarefas().filter((t) => !planoUC || t.uc === planoUC), total = soma(ts), feito = soma(ts.filter(feita)), atr = atrasadas();
     const datas = [...new Set([...PLANO.map((x) => x[0]), ...ts.map((t) => t.d)])].sort().filter((d) => !planoUC || d === alvo || ts.some((t) => t.d === d) || ps.some((p) => p.d === d));
-    const dia = (d) => { const l = ts.filter((t) => t.d === d), n = PLANO.find((x) => x[0] === d)?.[2]; return `<section class="dia" id="dia-${d}"><header class="cab"><h2>${d === h ? 'Hoje, ' : ''}${longa(d)}</h2><span>${l.length ? horas(soma(l)) : ''}</span></header>${ps.filter((p) => p.d === d).map((p) => `<a class="prova u-${p.u.id}" href="#uc-${p.u.id}-notas"><b>Prova de ${p.u.sigla}, às ${p.h}</b></a>`).join('')}${n && !planoUC ? `<p>${n}</p>` : ''}${l.length ? lista(l) : ''}</section>`; };
+    const dia = (d) => { const l = ts.filter((t) => t.d === d), n = planoBase().find((x) => x[0] === d)?.[2]; return `<section class="dia" id="dia-${d}"><header class="cab"><h2>${d === h ? 'Hoje, ' : ''}${longa(d)}</h2><span>${l.length ? horas(soma(l)) : ''}</span></header>${ps.filter((p) => p.d === d).map((p) => `<a class="prova u-${p.u.id}" href="#uc-${p.u.id}-notas"><b>Prova de ${p.u.sigla}, às ${p.h}</b></a>`).join('')}${n && !planoUC ? `<p>${n}</p>` : ''}${l.length ? lista(l) : ''}</section>`; };
     const passados = datas.filter((d) => d < h);
-    return `<div class="miolo"><h1>Plano até 20 de janeiro</h1><p>Já fizeste ${horas(feito)} de ${horas(total)}. A próxima prova vem sempre à frente e nas vésperas não há matéria nova.</p>${barra(feito / total, 'Parte do plano já feita')}
-      <div class="botoes"><button type="button" class="bt" data-acao="nova">Acrescentar tarefa</button>${atr.length ? `<button type="button" class="bt cheio" data-acao="redistribuir">Passar os atrasos (${horas(soma(atr))}) para os próximos dias</button>` : ''}</div>
+    return `<div class="miolo"><h1>Plano até 20 de janeiro</h1><p>Já fizeste ${horas(feito)} de ${horas(total)}. ${visita() ? (val('o:plano') === 1 ? 'Este plano é só teu: acrescenta o que queres estudar.' : 'É um plano sugerido: muda, tira ou acrescenta o que quiseres. O que fizeres fica só neste aparelho.') : 'A próxima prova vem sempre à frente e nas vésperas não há matéria nova.'}</p>${barra(total ? feito / total : 0, 'Parte do plano já feita')}
+      <div class="botoes"><button type="button" class="bt" data-acao="nova">Acrescentar tarefa</button>${visita() ? `<button type="button" class="bt" data-acao="trocarPlano">${val('o:plano') === 1 ? 'Voltar ao plano sugerido' : 'Começar com um plano vazio'}</button>` : ''}${atr.length ? `<button type="button" class="bt cheio" data-acao="redistribuir">Passar os atrasos (${horas(soma(atr))}) para os próximos dias</button>` : ''}</div>
       <div class="seg" role="group" aria-label="Disciplina"><button type="button" data-plano="" aria-pressed="${!planoUC}">Todas</button>${provas().map(({ u }) => `<button type="button" data-plano="${u.id}" aria-pressed="${planoUC === u.id}">${u.sigla}</button>`).join('')}</div>
       ${passados.length ? `<details class="passados" ${alvo && alvo < h ? 'open' : ''}><summary>Dias anteriores (${passados.length})</summary>${passados.map(dia).join('')}</details>` : ''}${datas.filter((d) => d >= h).map(dia).join('')}</div>`;
   }
@@ -388,7 +448,7 @@ const Hub = (() => {
     },
     notas(u) {
       const p = provaDe(u), r = recursos().find((x) => x.u === u), c = cofre?.courses[NO_COFRE[u.id]];
-      return `<section><header class="cab"><h2>${p.nome}</h2><button type="button" class="bt" data-editar="${p.id}">Editar</button></header><dl class="dados"><dt>Quando</dt><dd>${longa(p.d)}, às ${p.h}</dd><dt>Onde</dt><dd>${E(p.local)}</dd><dt>Regras</dt><dd>${u.exame.regras}</dd>${p.nota ? `<dt>A tua nota</dt><dd>${E(p.nota)}</dd>` : ''}<dt>Recurso</dt><dd>${longa(r.d)}, às ${r.h}${r.n}</dd>${c ? `<dt>Tirar dúvidas</dt><dd>${E(c.ot)}<br><small>É o horário do semestre: confirma antes de ires.</small></dd><dt>Docentes</dt><dd>${E(c.coordinator)}</dd>` : ''}</dl></section>${cofre ? painelNotas(u) + painelFaltas(u) : cartaoPin('Notas e faltas')}`;
+      return `<section><header class="cab"><h2>${p.nome}</h2><button type="button" class="bt" data-editar="${p.id}">Editar</button></header><dl class="dados"><dt>Quando</dt><dd>${longa(p.d)}, às ${p.h}</dd><dt>Onde</dt><dd>${E(p.local)}</dd><dt>Regras</dt><dd>${u.exame.regras}</dd>${p.nota ? `<dt>A tua nota</dt><dd>${E(p.nota)}</dd>` : ''}<dt>Recurso</dt><dd>${longa(r.d)}, às ${r.h}${r.n}</dd>${c ? `<dt>Tirar dúvidas</dt><dd>${E(c.ot)}<br><small>É o horário do semestre: confirma antes de ires.</small></dd><dt>Docentes</dt><dd>${E(c.coordinator)}</dd>` : ''}</dl></section>${pessoal() ? painelNotas(u) + painelFaltas(u) : cartaoPin('Notas e faltas')}`;
     }
   };
   const vUC = (u, aba) => topoUC(u, aba) + `<div class="miolo u-${u.id}">${ABAS[aba](u)}</div>`;
@@ -431,25 +491,25 @@ const Hub = (() => {
     ${calendario()}<details class="passados"><summary>Recursos, se forem precisos</summary>${listaRecursos()}</details>${NO_CLAUDE ? '' : '<div class="botoes"><button type="button" class="bt" data-acao="ics">Passar para o calendário do telemóvel (.ics)</button></div>'}</div>`;
 
   function painelNotas(u) {
-    const g = cofre.grades[NO_COFRE[u.id]], v = notas(u), r = CONTAS[NO_COFRE[u.id]](v), sim = g.items.some((i) => simulada(i.id));
-    return `<section class="painel u-${u.id}" data-painel="${u.id}"><header class="cab"><h2>Notas</h2>${r.total === null ? '' : `<span class="total">${nf(r.total)}<small>${sim ? 'com as tuas simulações' : 'com o que já saiu'}</small></span>`}</header>
-      <p>${frasePreciso(u)} Escreve uma nota para veres o que acontece.</p>
-      <ul class="notas">${g.items.map((i) => `<li><label for="n-${E(i.id)}"><span class="nome">${E(i.label.replace(/ \((?:\d|18|12).*$/, ''))}</span><small>vale ${nf(i.weight * 100, i.weight * 100 % 1 ? 1 : 0)}%, ${simulada(i.id) ? 'simulada' : i.status === 'published' ? 'lançada' : i.status === 'provisional' ? 'provisória' : 'por lançar'}</small></label><input type="text" inputmode="decimal" id="n-${E(i.id)}" data-nota="${E(i.id)}" value="${v[i.id] === null || v[i.id] === undefined ? '' : String(v[i.id]).replace('.', ',')}" placeholder="–"></li>`).join('')}</ul>
-      ${r.min.map((m) => `<p class="${m.ok ? 'certo' : 'rever'}">${m.rot}: ${nf(m.x)}, ${m.ok ? 'acima' : 'abaixo'} do mínimo de ${nf(m.min)}.</p>`).join('')}<div class="botoes">${sim ? `<button type="button" class="bt" data-limpar="${u.id}">Voltar às notas reais</button>` : ''}${/^https:\/\//.test(g.pautaUrl) ? fora(g.pautaUrl, E(g.pautaLabel), 'bt') : ''}</div></section>`;
+    const vis = visita(), g = pessoal().grades[NO_COFRE[u.id]], v = notas(u), r = CONTAS[NO_COFRE[u.id]](v), sim = g.items.some((i) => simulada(i.id));
+    return `<section class="painel u-${u.id}" data-painel="${u.id}"><header class="cab"><h2>Notas</h2>${r.total === null ? '' : `<span class="total">${nf(r.total)}<small>${vis ? 'com as notas que escreveste' : sim ? 'com as tuas simulações' : 'com o que já saiu'}</small></span>`}</header>
+      <p>${frasePreciso(u)} ${vis ? 'Escreve as notas que já tens. Deixa vazio o que ainda falta.' : 'Escreve uma nota para veres o que acontece.'}</p>
+      <ul class="notas">${g.items.map((i) => `<li><label for="n-${E(i.id)}"><span class="nome">${E(i.label.replace(/ \((?:\d|18|12).*$/, ''))}</span><small>vale ${nf(i.weight * 100, i.weight * 100 % 1 ? 1 : 0)}%${vis ? '' : `, ${simulada(i.id) ? 'simulada' : i.status === 'published' ? 'lançada' : i.status === 'provisional' ? 'provisória' : 'por lançar'}`}</small></label><input type="text" inputmode="decimal" id="n-${E(i.id)}" data-nota="${E(i.id)}" value="${v[i.id] === null || v[i.id] === undefined ? '' : String(v[i.id]).replace('.', ',')}" placeholder="–"></li>`).join('')}</ul>
+      ${r.min.map((m) => `<p class="${m.ok ? 'certo' : 'rever'}">${m.rot}: ${nf(m.x)}, ${m.ok ? 'acima' : 'abaixo'} do mínimo de ${nf(m.min)}.</p>`).join('')}<div class="botoes">${sim ? `<button type="button" class="bt" data-limpar="${u.id}">${vis ? 'Apagar estas notas' : 'Voltar às notas reais'}</button>` : ''}${/^https:\/\//.test(g.pautaUrl) ? fora(g.pautaUrl, E(g.pautaLabel), 'bt') : ''}</div></section>`;
   }
   function painelFaltas(u) {
-    const l = cofre.absences.filter((a) => a.course === NO_COFRE[u.id]);
-    return `<section class="painel u-${u.id}"><h2>Faltas</h2><ul class="notas">${l.map((a) => { const n = faltas(a), m = a.maxAllowed - n; return `<li><div><span class="nome">${E(a.compType)}, ${E(a.turma)}</span><small class="${a.mandatory && m < 0 ? 'rever' : ''}">${!a.mandatory ? 'Não reprovas por faltas.' : m < 0 ? `Passaste o limite de ${a.maxAllowed}.` : m === 0 ? `Estás no limite de ${a.maxAllowed}.` : `O limite é ${a.maxAllowed}.`}${a.dates.length ? ` Dias: ${a.dates.map((d) => E(d.date)).join(', ')}.` : ''}</small></div><span class="passo"><button type="button" data-falta="${E(a.id)}" data-n="-1" aria-label="Menos uma falta em ${E(a.turma)}">−</button><b>${n}</b><button type="button" data-falta="${E(a.id)}" data-n="1" aria-label="Mais uma falta em ${E(a.turma)}">+</button></span></li>`; }).join('')}</ul></section>`;
+    const vis = visita(), l = pessoal().absences.filter((a) => a.course === NO_COFRE[u.id]);
+    return `<section class="painel u-${u.id}"><h2>Faltas</h2><ul class="notas">${l.map((a) => { const n = faltas(a), m = a.maxAllowed - n; return `<li><div><span class="nome">${[a.compType, a.turma].filter(Boolean).map(E).join(', ')}</span><small class="${a.mandatory && m < 0 ? 'rever' : ''}">${!a.mandatory ? 'Não reprovas por faltas.' : m < 0 ? `Passaste o limite de ${a.maxAllowed}.` : m === 0 ? `Estás no limite de ${a.maxAllowed}.` : `O limite é ${a.maxAllowed}.`}${a.dates.length ? ` Dias: ${a.dates.map((d) => E(d.date)).join(', ')}.` : ''}</small></div><span class="passo"><button type="button" data-falta="${E(a.id)}" data-n="-1" aria-label="Menos uma falta em ${E(a.turma || a.compType)}">−</button><b>${n}</b><button type="button" data-falta="${E(a.id)}" data-n="1" aria-label="Mais uma falta em ${E(a.turma || a.compType)}">+</button>${vis ? `<button type="button" data-turma="${a.id}" aria-label="Mudar turma e limite, ${u.sigla} ${E(a.compType)}">${ic('mais')}</button>` : ''}</span></li>`; }).join('')}</ul>${vis ? '<p><small>Os limites são os que conhecemos para o regime normal. Confirma os teus e muda-os nos três pontos.</small></p>' : ''}</section>`;
   }
-  const vNotas = () => `<div class="miolo"><h1>Notas e faltas</h1>${cofre ? `<p>Dados do e-learning e do PACO de ${E(cofre.student.lastSync)}. As notas que escreveres aqui são simulações e ficam só neste aparelho.</p>${provas().map(({ u }) => `<h2 class="grande">${u.nome}</h2>${painelNotas(u)}${painelFaltas(u)}`).join('')}` : cartaoPin('Precisas do PIN')}</div>`;
-  const vHorario = () => `<div class="miolo"><h1>Horário do semestre</h1>${cofre ? cofre.weeklySchedule.map((d) => `<section><h2>${E(d.day)}</h2>${d.slots.length ? `<ul class="notas">${d.slots.map((s) => { const u = UCS.find((x) => NO_COFRE[x.id] === s.course); return `<li><div><span class="nome">${E(s.time)}</span><small>${sigla(u)} ${E(s.turma)}, sala ${E(s.room)}</small></div></li>`; }).join('')}</ul>` : '<p>Sem aulas.</p>'}</section>`).join('') : cartaoPin('Precisas do PIN')}</div>`;
+  const vNotas = () => `<div class="miolo"><h1>Notas e faltas</h1>${pessoal() ? `<p>${visita() ? 'Escreve as tuas notas e faltas. Ficam só neste aparelho e mais ninguém as vê.' : `Dados do e-learning e do PACO de ${E(cofre.student.lastSync)}. As notas que escreveres aqui são simulações e ficam só neste aparelho.`}</p>${provas().map(({ u }) => `<h2 class="grande">${u.nome}</h2>${painelNotas(u)}${painelFaltas(u)}`).join('')}` : cartaoPin('Precisas do PIN')}</div>`;
+  const vHorario = () => `<div class="miolo"><h1>Horário do semestre</h1>${visita() ? '<p>Põe aqui as tuas aulas. Ficam só neste aparelho.</p><div class="botoes"><button type="button" class="bt cheio" data-novo="aula">Acrescentar aula</button></div>' : ''}${pessoal() ? pessoal().weeklySchedule.map((d) => `<section><h2>${E(d.day)}</h2>${d.slots.length ? `<ul class="notas">${d.slots.map((s) => { const u = UCS.find((x) => NO_COFRE[x.id] === s.course); return `<li><div><span class="nome">${E(s.time)}</span><small>${sigla(u)} ${s.id ? [s.turma, s.room && `sala ${s.room}`].filter(Boolean).map(E).join(', ') : `${E(s.turma)}, sala ${E(s.room)}`}</small></div>${s.id ? `<button type="button" class="nu" data-tirar="a:${s.id}" aria-label="Tirar a aula de ${u.sigla}, ${E(d.day)} às ${E(s.time)}">${ic('fechar')}</button>` : ''}</li>`; }).join('')}</ul>` : '<p>Sem aulas.</p>'}</section>`).join('') : cartaoPin('Precisas do PIN')}</div>`;
   const vDisciplinas = () => `<div class="miolo"><h1>Disciplinas</h1><p>Por ordem de prova.</p>${linhasUC()}</div>`;
-  const vMais = () => `<div class="miolo"><h1>Mais</h1><ul class="menu">${[['dashboard', 'Dashboard', 'Contagem, média, faltas e entregas'], ['provas', 'Provas', 'Datas, salas e recursos'], ['notas', 'Notas e faltas', 'O que precisas para passar'], ['horario', 'Horário do semestre', 'Turmas e salas'], ['definicoes', 'Definições', 'Aspeto, PIN e progresso']].map(([h, n, s]) => `<li><a href="#${h}">${ic(IC[h] ? h : 'provas')}<span class="nome">${n}</span><small>${s}</small></a></li>`).join('')}</ul></div>`;
+  const vMais = () => `<div class="miolo"><h1>Mais</h1><ul class="menu">${[['dashboard', 'Dashboard', 'Contagem, média, faltas e entregas'], ['provas', 'Provas', 'Datas, salas e recursos'], ['notas', 'Notas e faltas', 'O que precisas para passar'], ['horario', 'Horário do semestre', 'Turmas e salas'], ['definicoes', 'Definições', 'Aspeto, PIN e progresso']].map(([h, n, s]) => `<li><a href="#${h}">${ic(IC[h] ? h : 'provas')}<span class="nome">${n}</span><small>${s}</small></a></li>`).join('')}</ul>${visita() ? `<div class="botoes">${botaoEntrar()}</div>` : ''}</div>`;
   let sincronia = '';
   function vDefinicoes() {
     const op = (k, l, a) => `<div class="seg" role="group">${l.map(([v, n]) => `<button type="button" data-def="${k}" data-v="${v}" aria-pressed="${a === v}">${n}</button>`).join('')}</div>`;
     return `<div class="miolo"><h1>Definições</h1><section><h2>Aspeto</h2><p>Fundo</p>${op('tema', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']], saved.tema || 'auto')}<p>Tamanho da letra</p>${op('letra', [['normal', 'Normal'], ['grande', 'Grande'], ['enorme', 'Muito grande']], saved.letra || 'normal')}</section>
-      <section><h2>PIN</h2>${cofre ? '<p>As notas e as faltas estão abertas neste aparelho.</p><button type="button" class="bt" data-acao="trancar">Fechar e pedir o PIN outra vez</button>' : cartaoPin('Abrir notas e faltas')}</section>
+      ${visita() ? `<section><h2>Os teus dados</h2><p>Estás como visitante. As notas, as faltas, o horário e o progresso que escreveres ficam só neste aparelho.</p><div class="botoes"><button type="button" class="bt" data-acao="apagarVisita">Apagar os meus dados deste aparelho</button></div></section><section><h2>Entrar</h2><p>Só para quem fez o site. Se estás de visita, não precisas.</p>${botaoEntrar()}</section>` : `<section><h2>PIN</h2>${cofre ? `<p>As notas e as faltas estão abertas neste aparelho.</p><button type="button" class="bt" data-acao="trancar">${NO_CLAUDE ? 'Fechar e pedir o PIN outra vez' : 'Sair e pedir o PIN outra vez'}</button>` : cartaoPin('Abrir notas e faltas')}</section>`}
       ${window.HubClaude?.definicoes?.() || ''}
       <section><h2>Progresso</h2><p id="sincronia">${sincronia || 'O progresso fica guardado neste aparelho. Para o levares para outro, copia o código aqui e cola-o lá.'}</p><div class="botoes"><button type="button" class="bt" data-acao="exportar">Copiar o meu progresso</button><button type="button" class="bt" data-acao="importar">Colar progresso de outro aparelho</button></div></section>
       <section><h2>Outros</h2><ul class="menu"><li><a href="#horario">${ic('provas')}<span class="nome">Horário do semestre</span></a></li></ul><p>Os resumos e os exercícios foram escritos pelo Claude a partir das matérias das cadeiras. Se algo não bater certo com os slides, valem os slides.</p></section></div>`;
@@ -474,7 +534,7 @@ const Hub = (() => {
     $('#app').classList.toggle('sem-lado', fechado);
     const bMenu = `<button type="button" data-acao="menu" aria-expanded="${!fechado}" aria-label="${fechado ? 'Mostrar o menu' : 'Esconder o menu'}" title="${fechado ? 'Mostrar o menu' : 'Esconder o menu'}">${ic('menu')}</button>`;
     $('#topo [href="#dashboard"]').toggleAttribute('aria-current', r.v === 'dashboard');
-    $('#lado').innerHTML = fechado ? bMenu : `<div class="topo-lado"><a class="marca" href="#hoje">Estudo<small>para janeiro</small></a>${bMenu}</div>${li('dashboard', 'Dashboard', r.v === 'dashboard')}${li('hoje', 'Hoje', r.v === 'hoje')}${li('plano', 'Plano', r.v === 'plano')}${li('treino', 'Treino', r.v === 'treino')}<h2>Disciplinas</h2>${provas().map(({ u, d }) => `<a class="du u-${u.id}" href="#uc-${u.id}" ${cur(naUC && r.u === u)}><i></i><span>${u.sigla}</span><small>${mini(d)}</small></a>`).join('')}<h2>Avaliação</h2>${li('provas', 'Provas', r.v === 'provas')}${li('notas', 'Notas e faltas', r.v === 'notas')}<div class="fundo"><button type="button" data-acao="claude" class="cla">${ic('claude')}<span>Perguntar ao ${IA}</span></button><button type="button" data-acao="pesquisar">${ic('pesquisar')}<span>Pesquisar</span></button>${li('definicoes', 'Definições', r.v === 'definicoes')}</div>`;
+    $('#lado').innerHTML = fechado ? bMenu : `<div class="topo-lado"><a class="marca" href="#hoje">Estudo<small>para janeiro</small></a>${bMenu}</div>${li('dashboard', 'Dashboard', r.v === 'dashboard')}${li('hoje', 'Hoje', r.v === 'hoje')}${li('plano', 'Plano', r.v === 'plano')}${li('treino', 'Treino', r.v === 'treino')}<h2>Disciplinas</h2>${provas().map(({ u, d }) => `<a class="du u-${u.id}" href="#uc-${u.id}" ${cur(naUC && r.u === u)}><i></i><span>${u.sigla}</span><small>${mini(d)}</small></a>`).join('')}<h2>Avaliação</h2>${li('provas', 'Provas', r.v === 'provas')}${li('notas', 'Notas e faltas', r.v === 'notas')}<div class="fundo"><button type="button" data-acao="claude" class="cla">${ic('claude')}<span>Perguntar ao ${IA}</span></button><button type="button" data-acao="pesquisar">${ic('pesquisar')}<span>Pesquisar</span></button>${li('definicoes', 'Definições', r.v === 'definicoes')}${visita() ? `<button type="button" data-acao="entrar">${ic('entrar')}<span>Entrar com PIN</span></button>` : ''}</div>`;
     $('#baixo').innerHTML = [['hoje', 'Hoje', r.v === 'hoje'], ['plano', 'Plano', r.v === 'plano'], ['disciplinas', 'Disciplinas', naUC || r.v === 'disciplinas'], ['treino', 'Treino', r.v === 'treino'], ['mais', 'Mais', ['mais', 'dashboard', 'provas', 'notas', 'horario', 'definicoes'].includes(r.v)]].map((x) => li(...x)).join('');
   }
   let daRota = [];
@@ -563,6 +623,37 @@ const Hub = (() => {
     if (antes && Object.keys(antes).length) { const b = document.createElement('button'); b.type = 'button'; b.className = 'bt'; b.textContent = 'Repor original'; b.onclick = () => { d.close(); mudar((f) => f('c:' + id, null), 'Reposto.'); }; $('.botoes', d).append(b); }
   }
 
+  function entrar() {
+    const d = dialogo('Entrar', '');
+    $('form', d).outerHTML = `<header class="cab"><h2 id="dlgT">Entrar</h2><button type="button" class="nu" data-fecha aria-label="Fechar">${ic('fechar')}</button></header>${cartaoPin('', 'Só para quem fez o site. Se estás de visita, não precisas de PIN: escreves os teus dados nas páginas.')}`;
+    $('[data-fecha]', d).onclick = () => d.close(); $('#pin', d).focus();
+  }
+  const novoId = () => 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const NOVO = {
+    aula: () => dialogo('Acrescentar aula', `<label>Disciplina<select id="vUc">${opUC()}</select></label><label>Dia<select id="vDia">${SEMANA.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select></label><div class="dois"><label>Começa às<input type="time" id="vDe" value="09:00" required></label><label>Acaba às<input type="time" id="vAte" value="11:00" required></label></div><div class="dois"><label>Turma<input type="text" id="vT" maxlength="40"></label><label>Sala<input type="text" id="vS" maxlength="40"></label></div>`, 'Acrescentar', (d) => {
+      const v = { dia: +$('#vDia', d).value, de: $('#vDe', d).value, ate: $('#vAte', d).value, uc: $('#vUc', d).value, turma: $('#vT', d).value.trim(), sala: $('#vS', d).value.trim() };
+      if (v.ate <= v.de) return 'A aula tem de acabar depois de começar.';
+      mudar((f) => f('a:' + novoId(), v), 'Aula acrescentada.');
+    }),
+    entrega: () => dialogo('Acrescentar entrega', `<label>O que tens de entregar<input type="text" id="vTxt" maxlength="140" required></label><label>Disciplina<select id="vUc">${opUC()}</select></label><label>Dia<input type="date" id="vD" value="${hoje()}" required></label><label>Ligação, se houver<input type="url" id="vL" maxlength="500" placeholder="https://"></label>`, 'Acrescentar', (d) => {
+      const v = { uc: $('#vUc', d).value, txt: $('#vTxt', d).value.trim(), d: $('#vD', d).value, link: $('#vL', d).value.trim() };
+      if (!v.txt) return 'Escreve o que tens de entregar.'; if (!eData(v.d) || dias(hoje(), v.d) < -13 || dias(hoje(), v.d) > 399) return 'Escolhe um dia próximo.'; if (v.link && !/^https:\/\//.test(v.link)) return 'A ligação tem de começar por https://';
+      mudar((f) => f('p:' + novoId(), v), 'Entrega acrescentada.');
+    })
+  };
+  function mudarTurma(id) {
+    const a = dadosVisita().absences.find((x) => x.id === id); if (!a) return;
+    dialogo(`${a.compType} de ${UCS.find((u) => NO_COFRE[u.id] === a.course).sigla}`, `<label>Turma<input type="text" id="vT" maxlength="40" value="${E(a.turma)}" placeholder="Por exemplo, TP3"></label><label>Limite de faltas<input type="number" id="vL" min="0" max="200" step="1" value="${a.maxAllowed ?? ''}"></label><p><small>Deixa o limite vazio se não reprovas por faltas.</small></p>`, 'Guardar', (d) => {
+      const l = $('#vL', d).value.trim(); mudar((f) => f('w:' + id, { turma: $('#vT', d).value.trim(), lim: l === '' ? null : Math.round(+l) }), 'Guardado.');
+    });
+  }
+  function apagarVisita() {
+    dialogo('Apagar os teus dados', '<p>Apaga deste aparelho as notas, as faltas, o horário, o progresso, a conversa e a chave que puseste aqui. Não dá para voltar atrás.</p>', 'Apagar tudo', () => {
+      try { Object.keys(localStorage).filter((k) => k.startsWith('ua_hub_visitante_')).forEach((k) => localStorage.removeItem(k)); } catch { /* nada guardado */ }
+      saved.estudo = {}; gravar(); mudouCofre(); desenhar(); avisar('Os teus dados foram apagados deste aparelho.');
+    });
+  }
+
   /* ---------- pesquisa ---------- */
   const plano = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const indice = () => [...Object.entries(NOMES).filter(([k]) => k !== 'mais').map(([k, n]) => [n, 'Página', '#' + k]),
@@ -602,7 +693,7 @@ const Hub = (() => {
 
   /* ---------- cliques ---------- */
   const claude = (...a) => window.HubClaude?.abrir(...a);
-  const ACOES = { claude: () => claude(), pesquisar, nova: novaTarefa, exportar, importar, ics, outras: () => { const r = rota(); delete sorteios[`${r.u?.id}|${r.modo}`]; desenhar('topo'); }, maisEx: () => { filtro.n += 8; desenhar(); }, trancar: () => { esquecerPin(); cofre = chaveCofre = null; mudouCofre(); desenhar(); }, menu: () => { saved.menu = saved.menu === 'fechado' ? 'aberto' : 'fechado'; gravar(); menus(rota()); $('#lado [data-acao=menu]').focus(); }, redistribuir: () => mudar(redistribuir, fraseAtrasos) };
+  const ACOES = { claude: () => claude(), pesquisar, nova: novaTarefa, exportar, importar, ics, outras: () => { const r = rota(); delete sorteios[`${r.u?.id}|${r.modo}`]; desenhar('topo'); }, maisEx: () => { filtro.n += 8; desenhar(); }, entrar, apagarVisita, ola: () => { por('o:ola', 1); desenhar(); }, trocarPlano: () => { const v = val('o:plano') === 1 ? null : 1; mudar((f) => f('o:plano', v), v ? 'Plano vazio. As tuas tarefas ficaram.' : 'Voltaste ao plano sugerido.'); }, trancar: () => { esquecerPin(); cofre = chaveCofre = null; mudarPerfil('visita'); mudouCofre(); desenhar(); }, menu: () => { saved.menu = saved.menu === 'fechado' ? 'aberto' : 'fechado'; gravar(); menus(rota()); $('#lado [data-acao=menu]').focus(); }, redistribuir: () => mudar(redistribuir, fraseAtrasos) };
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     const s = b.dataset, art = b.closest('[data-ex]');
@@ -623,18 +714,21 @@ const Hub = (() => {
     if ('plano' in s) { planoUC = s.plano; return desenhar(); }
     if (s.mudar) return mudarTarefa(s.mudar);
     if (s.editar) return editarProva(s.editar);
+    if (s.novo) return NOVO[s.novo]();
+    if (s.turma) return mudarTurma(s.turma);
+    if (s.tirar) { mudar((f) => f(s.tirar, null), 'Tirada do horário.'); return; }
     if (s.entregue) { mudar((f) => f('d:' + s.entregue, 1), 'Marcado como entregue.'); return; }
     if (s.est) { filtro.est = s.est; filtro.n = 8; return desenhar(); }
     if (s.liga) return HubClaude.ligar(s.liga);
     if (s.desliga) return guardarChave(s.desliga, null).then(() => { mudouCofre(); desenhar(); avisar('Desligado neste aparelho.'); });
     if (s.def) { saved[s.def] = s.v; gravar(); aspeto(); return desenhar(); }
-    if (s.limpar) { cofre.grades[NO_COFRE[s.limpar]].items.forEach((i) => simulada(i.id) && por('g:' + i.id, null)); return desenhar(); }
-    if (s.falta) { const a = cofre.absences.find((x) => x.id === s.falta); const n = Math.max(0, faltas(a) + +s.n); por('f:' + a.id, n === a.absences ? null : n); return desenhar(); }
+    if (s.limpar) { const l = pessoal().grades[NO_COFRE[s.limpar]].items.filter((i) => simulada(i.id)); if (visita()) { mudar((f) => l.forEach((i) => f('g:' + i.id, null)), 'Notas apagadas.'); return; } l.forEach((i) => por('g:' + i.id, null)); return desenhar(); }
+    if (s.falta) { const a = pessoal().absences.find((x) => x.id === s.falta); const n = Math.max(0, faltas(a) + +s.n); por('f:' + a.id, n === a.absences ? null : n); return desenhar(); }
   });
   document.addEventListener('change', (ev) => {
     const e = ev.target;
     if (e.dataset.tarefa) { const t = tarefas().find((x) => x.id === e.dataset.tarefa); marcarTarefa(t, e.checked ? 1 : 0); desenhar(); } else if (e.id === 'fTop' || e.id === 'fNiv') { filtro[e.id === 'fTop' ? 'top' : 'niv'] = e.value; filtro.n = 8; desenhar(); } else if (e.dataset.nota) {
-      const x = e.value.trim() === '' ? null : Number(e.value.replace(',', '.')), i = Object.values(cofre.grades).flatMap((g) => g.items).find((y) => y.id === e.dataset.nota);
+      const x = e.value.trim() === '' ? null : Number(e.value.replace(',', '.')), i = Object.values(pessoal().grades).flatMap((g) => g.items).find((y) => y.id === e.dataset.nota);
       if (x !== null && (Number.isNaN(x) || x < 0 || x > 20)) { avisar('Escreve uma nota entre 0 e 20.'); return desenhar(); }
       por('g:' + i.id, x === null || x === i.value ? null : x); setTimeout(desenhar);
     }
@@ -649,7 +743,7 @@ const Hub = (() => {
     } else if ('pin' in f.dataset) {
       ev.preventDefault();
       const b = $('button', f), er = $('.erro', f); b.disabled = true; b.textContent = 'A abrir…'; er.hidden = true;
-      try { await abrirComPin($('#pin', f).value.trim(), $('#pinL', f).checked); desenhar(); } catch { b.disabled = false; b.textContent = 'Abrir'; er.textContent = 'PIN errado. Vê se está em minúsculas e sem espaços.'; er.hidden = false; $('#pin', f).select(); }
+      try { await abrirComPin($('#pin', f).value.trim(), $('#pinL', f).checked); if (f.closest('#dlg')) $('#dlg').close(); desenhar(); } catch { b.disabled = false; b.textContent = 'Abrir'; er.textContent = 'PIN errado. Vê se está em minúsculas e sem espaços.'; er.hidden = false; $('#pin', f).select(); }
     }
   });
   $('.saltar').onclick = (ev) => { ev.preventDefault(); $('#vista').focus(); };
@@ -677,12 +771,12 @@ const Hub = (() => {
     }, () => {});
   }
 
-  try { const g = JSON.parse(ler(GUARDA) || '{}'); if (['light', 'dark'].includes(g.tema)) saved.tema = g.tema; if (['grande', 'enorme'].includes(g.letra)) saved.letra = g.letra; if (g.menu === 'fechado') saved.menu = g.menu; if (typeof g.modelo === 'string') saved.modelo = g.modelo; juntarTudo(g); /* no fim, porque volta a gravar tudo */ } catch { /* guarda ilegível: começa de novo */ }
-  try { juntar(JSON.parse(ler('hub-estudo-v1') || '{}')); } catch { /* progresso da primeira versão da página privada */ }
+  carregar(true);
+  if (!visita()) try { juntar(JSON.parse(ler('hub-estudo-v1') || '{}')); } catch { /* progresso da primeira versão da página privada */ }
   let diaAberto = hoje();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && diaAberto !== hoje()) { diaAberto = hoje(); desenhar(); } });
   aspeto(); desenhar('topo'); tentarAbrir(); ligarBase();
   if (!NO_CLAUDE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
 
-  return { $, $$, E, parte, UCS, FICHEIROS, NO_CLAUDE, IA, modelo: () => saved.ia, cartaoPin, aoMudarCofre: (f) => doCofre.push(f), lerChave, guardarChave, ic, uc, topico, rota, titulo, desenhar, texto, mat, avisar, acha, exercicios, conta, todosEx, est, nivel, NIVEIS, provas, provaDe, recursos, tarefas, feita, nomeTarefa, agora, atrasadas, estudado, nEstudados, marcarTarefa, marcarTopico, redistribuir, acrescentar, comAnular, por, val, hoje, eData, curta, longa, horas, soma, frasePreciso, aspeto, gravar, get saved() { return saved; }, get cofre() { return cofre; }, fraseAtrasos, notas: (u) => ({ v: notas(u), itens: cofre.grades[NO_COFRE[u.id]].items, r: CONTAS[NO_COFRE[u.id]](notas(u)) }), faltasDe: (u) => cofre.absences.filter((a) => a.course === NO_COFRE[u.id]).map((a) => ({ turma: a.turma, faltas: faltas(a), limite: a.mandatory ? a.maxAllowed : null })), aoMudarPagina: (f) => daRota.push(f) };
+  return { $, $$, E, parte, UCS, FICHEIROS, NO_CLAUDE, IA, modelo: () => saved.ia, visita, cartaoPin, aoMudarCofre: (f) => doCofre.push(f), lerChave, guardarChave, ic, uc, topico, rota, titulo, desenhar, texto, mat, avisar, acha, exercicios, conta, todosEx, est, nivel, NIVEIS, provas, provaDe, recursos, tarefas, feita, nomeTarefa, agora, atrasadas, estudado, nEstudados, marcarTarefa, marcarTopico, redistribuir, acrescentar, comAnular, por, val, hoje, eData, curta, longa, horas, soma, frasePreciso, aspeto, gravar, get saved() { return saved; }, get cofre() { return cofre; }, fraseAtrasos, notas: (u) => ({ v: notas(u), itens: cofre.grades[NO_COFRE[u.id]].items, r: CONTAS[NO_COFRE[u.id]](notas(u)) }), faltasDe: (u) => cofre.absences.filter((a) => a.course === NO_COFRE[u.id]).map((a) => ({ turma: a.turma, faltas: faltas(a), limite: a.mandatory ? a.maxAllowed : null })), aoMudarPagina: (f) => daRota.push(f) };
 })();
