@@ -243,7 +243,7 @@ const Hub = (() => {
   const planoBase = () => (visita() && val('o:plano') === 1 ? [] : PLANO);
   function tarefas() {
     const l = [];
-    for (const [d, ts] of planoBase()) ts.forEach((t, i) => { const id = `${d}.${i}`, m = val('m:' + id); if (m !== 'x') l.push({ id, d: m || d, uc: t[0], top: t[1], min: t[2], txt: t[3], link: t[4], orig: d }); });
+    for (const [d, ts] of planoBase()) ts.forEach((t, i) => { const id = t[5] || `${d}.${i}`, m = val('m:' + id); if (m !== 'x') l.push({ id, d: m || d, uc: t[0], top: t[1], min: t[2], txt: t[3], link: t[4], orig: d }); });
     for (const [k, x] of Object.entries(saved.estudo)) if (k.startsWith('x:') && x.v && uc(x.v.uc) && eData(x.v.d)) { const id = k.slice(2), m = val('m:' + id); if (m !== 'x') l.push({ id, ...x.v, d: m || x.v.d, min: Number(x.v.min) || 30, minha: 1 }); }
     return l.sort((a, b) => a.d.localeCompare(b.d));
   }
